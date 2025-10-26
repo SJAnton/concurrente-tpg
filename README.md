@@ -42,7 +42,7 @@ implementarán entidades que actuarán como concentradores que agrupan estacione
 de servicio dentro de una región. Cada estación de servicio tendrá configurada
 un hub principal y uno de backup para garantizar redundancia.
 
-![topología estaciones hub servidor](topología-estaciones-hub-servidor.png)
+![topología estaciones hub servidor](images/topología-estaciones-hub-servidor.png)
 
 La conexión desde la estación al hub será por WAN y para permitir operar de
 manera offline, todas las operaciones se esribirán en un archivo de log (WAL).
@@ -53,3 +53,253 @@ que esto será excepcional y que los clientes están informados sobre este riesg
 
 El mismo esquema se usará para la comunicación entre los hubs y el servidor
 central.
+
+
+## Ejemplo de ejecución
+
+> [!NOTE]  
+> Esto es estimativo de cómo se va a terminar implementando, no existen ningún
+> ejecutable todavía.
+
+Este diagrama muestra las conexiones para este ejemplo concreto.
+
+![ejemplo de topología](images/ejemplo-topología.png)
+
+### `server`
+
+Servidor principal. Es el primer servicio que tiene que arrancar.
+
+Parámetros:
+
+- `--port`: puerto donde escuchará peticiones.
+
+Ejemplo:
+
+```text
+$ ./server --port 3312
+Starting service...
+Server running on port 3312
+Connection received from hub: cordoba-calamuchita-1
+...
+```
+
+### `hub`
+
+Una vez iniciado el servidor principal (asumiendo `127.0.0.1:3312`), se pueden
+iniciar N hubs.
+
+Parámetros:
+
+- `--name`: Nombre identificatorio.
+- `--port`: Puerto donde escuchará peticiones de las estaciones.
+- `--root-server`: Dirección del servidor principal.
+
+
+```text
+$ ./hub \
+    --port 2110 \
+    --name cordoba-calamuchita-1 \
+    --root-server 127.0.0.1:3312
+Starting service...
+Server running on port 2110
+Testing root server connection (127.0.0.1:3312)...
+[OK] Connection with root server 127.0.0.1:3312
+Connection received from service station "Flo's V8 Café".
+...
+```
+
+### `service-station`
+
+En cada una de las 1600 estaciones, se iniciará este proceso que enviarán cada
+operación a los hubs.
+
+Parámetros:
+
+- `--name`: Nombre identificatorio.
+- `--port`: Puerto donde escuchará peticiones de los surtidores.
+- `--hubs`: Lista con los hubs a los cuales reportará. Se tomará el primero como
+principal y el resto como backup.
+
+```text
+$ ./service-station \
+    --port 1821 \
+    --name "Flo's V8 Café" \
+    --hubs 127.0.0.1:2110,127.0.0.1:2111,127.0.0.1:2112
+Starting service...
+Server running on port 1821
+Using 127.0.0.1:2110 as main hub
+Using [127.0.0.1:2111, 127.0.0.1:2112] as backup hubs.
+Testing main hub connection (127.0.0.1:2110)...
+[OK] Connection with root server 127.0.0.1:2110
+...
+```
+
+### `dispenser`
+
+Representa al surtidor. Mandará las peticiones de los clientes al servidor de la
+estación.
+
+Parámetros:
+
+- `--id`: Número identificatorio.
+- `--port`: Puerto donde escuchará peticiones de los clientes.
+- `--station-server`: Dirección del servidor de la estación.
+
+```text
+$ ./dispenser \
+    --port 1011 \
+    --id 1 \
+    --station-server 127.0.0.1:1821
+Starting service...
+Server running on port 1011
+Using 127.0.0.1:1821 as station server
+Testing station server connection (127.0.0.1:1821)...
+[OK] Connection with station server 127.0.0.1:1821
+...
+```
+
+### `company`
+
+Cliente que usarán las empresas para interactuar con el sistema.
+
+Parámetros:
+
+- `--company-id`: Identificador de la empresa.
+- `--root-server`: Dirección del servidor principal.
+- `--action`: Acción que solicita la empresa. Valores posibles:
+  - `Register`: Registra la empresa para operar.
+  - `RequestNewCard`: Solicita el alta de una nueva tarjeta para un conductor.
+  - `GetCards`: Devuelve todas las tarjetas registradas.
+  - `GetTotalBalance`: Devuelve en tiempo real los consumos totales de ese mes.
+  - `GetCardBalance`: Devuelve en tiempo real los consumos de ese mes para una
+  tarjeta en particular.
+  - `SetAccountLimit`: Define el límite para la cuenta.
+  - `SetCardLimit`: Define el límite para alguna de las cuentas.
+
+Ejemplos:
+
+1. Registro de una compañía en el sistema
+
+```text
+$ ./company --root-server 127.0.0.1:3312 \
+    --action Register "Coca-Cola"
+{
+    "success": true,
+    "company_name": "Coca-Cola",
+    "company_id": 51
+}
+```
+
+Por simplicidad, no habrá mecanismos de autenticación.
+
+2. Solicitud de tarjetas
+
+```text
+$ ./company --root-server 127.0.0.1:3312 \
+    --company-id 51 \
+    --action RequestNewCard 331
+{
+    "success": true,
+    "driver_id": 331,
+    "card_id": 71862
+}
+```
+
+```text
+$ ./company --root-server 127.0.0.1:3312 \
+    --company-id 51 \
+    --action GetCards
+[
+    {
+        "driver_id": 329,
+        "card_id": 71713
+    },
+    {
+        "driver_id": 330,
+        "card_id": 71791
+    },
+    {
+        "driver_id": 331,
+        "card_id": 71862
+    }
+]
+
+```
+
+3. Consulta de saldos
+
+```text
+$ ./company --root-server 127.0.0.1:3312 \
+    --company-id 51 \
+    --action GetTotalBalance
+{
+    "total": 19005,
+    "currency": "USD",
+    "since": "2025-10-01"
+}
+```
+
+```text
+$ ./company --root-server 127.0.0.1:3312 \
+    --company-id 51 \
+    --action GetCardBalance 71862
+{
+    "total": 181,
+    "currency": "USD",
+    "since": "2025-10-01"
+}
+```
+
+4. Establecer límites
+
+```text
+$ ./company --root-server 127.0.0.1:3312 \
+    --company-id 51 \
+    --action SetAccountLimit 10000
+{
+    "success": true
+}
+```
+
+```text
+$ ./company --root-server 127.0.0.1:3312 \
+    --company-id 51 \
+    --action SetCardLimit 71862 10000
+{
+    "success": true
+}
+```
+
+### `driver`
+
+Cliente que usarán los conductores para interactuar con el sistema.
+
+Parámetros:
+
+- `--dispenser-server`: Dirección del surtidor que está usando.
+- `--card-id`: Identificador de la tarjeta que está usando.
+- `--action`: Acciones disponibles.
+  - `FillUp`: Cargar cierta cantidad de litros de combustibles.
+
+```text
+$ ./driver --dispenser-server 127.0.0.1:1011 \
+    --card-id 71862 \
+    --action FillUp 20
+{
+    "success": true,
+    "price": 4.14,
+    "amount": 20,
+    "total": 82.8,
+    "currency": "USD"
+}
+```
+
+```text
+$ ./driver --dispenser-server 127.0.0.1:1011 \
+    --card-id 71862 \
+    --action FillUp 200000
+{
+    "success": false,
+    "reason": "Company limit reached"
+}
+```
