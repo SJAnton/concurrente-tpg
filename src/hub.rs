@@ -1,33 +1,33 @@
-use std::io::Write;
-use std::net::{TcpListener, TcpStream};
+use std::net::SocketAddr;
+use tokio::net::{TcpListener, TcpStream};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
-/// Actor: Hub regional
-/// Finalidad: coordinar estaciones de la región, realizar commits y elección de líder.
-/*
-struct HubActor {
-    state: HubState,
-}
+const IP: &str = "127.0.0.1";
 
-impl Actor for HubActor {
-    fn start(&mut self) {
-        // loop principal:
-        // - recibe StationBatch
-        // - agrega a buffer regional
-        // - envía CommitRequest al Central
-        // - participa en elección de líder si es necesario
-    }
-    fn handle_message(&mut self, msg: Message) {
-        match msg {
-            Message::StationBatch(batch) => {
-                // agregar a buffer
+async fn handle_connection(mut socket: TcpStream, peer_addr: SocketAddr) {
+    let (reader, mut writer) = socket.split();
+    let mut reader = BufReader::new(reader);
+    let mut line = String::new();
+    loop {
+        line.clear();
+        match reader.read_line(&mut line).await {
+            Ok(0) => {
+                println!("Service station {} disconnected.", peer_addr);
+                return;
             }
-            _ => {}
-        }
+            Ok(_) => {
+                println!("[{}] {}", peer_addr, line.trim());
+            },
+            Err(e) => {
+                eprintln!("[ERROR] Failed to read from socket: {}", e);
+                return;
+            }
+        };
     }
 }
-*/
 
-fn main() {
+#[tokio::main]
+async fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.len() != 7 {
         eprintln!("[ERROR] Invalid number of arguments: {}", args.len());
@@ -57,11 +57,11 @@ fn main() {
     let port = port.expect("[ERROR] Missing argument --port");
     let root_server = root_server.expect("[ERROR] Missing argument --root-server");
 
-    println!("Starting server as {}...", name);
     println!("Testing root server connection ({})", root_server);
-    let mut sv_stream = match TcpStream::connect(&root_server) {
+    let mut sv_stream = match TcpStream::connect(&root_server).await {
         Ok(mut sv_stream) => {
             println!("[OK] Connection with root server {}", root_server);
+            sv_stream.write("Hello world!\n".as_bytes()).await;
             sv_stream
         },
         Err(e) => {
@@ -69,14 +69,15 @@ fn main() {
             std::process::exit(1);
         }
     };
-    let listener = TcpListener::bind(format!("127.0.0.1:{}", port)).unwrap();
+    println!("Starting server as {}...", name);
+    let listener = TcpListener::bind(format!("{}:{}", IP, port)).await.expect("[ERROR] Failed to bind port.");
     println!("Hub running on port {}", port);
-    for stream in listener.incoming() {
-        let stream = match stream {
-            Ok(stream) => {
-                println!("[OK] Connection received from {}", stream.peer_addr().unwrap());
-                stream
-            },
+    loop {
+        match listener.accept().await {
+            Ok((socket, peer_addr)) => {
+                println!("[OK] Connection received from {}", peer_addr);
+                tokio::spawn(handle_connection(socket, peer_addr));
+            }
             Err(e) => {
                 eprintln!("[ERROR] Connection failed: {}", e);
                 continue;
