@@ -16,7 +16,7 @@ fn process_action(actions: &Vec<&str>) {
         "GetCards" => {}
         "GetTotalBalance" => {}
         "SetCardLimit" => {}
-        _ => eprintln!("[ERROR] Unknown action: {}", action)
+        _ => eprintln!("[ERROR] Unknown action: {}", action),
     }
 }
 
