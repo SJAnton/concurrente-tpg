@@ -1,8 +1,24 @@
+use std::collections::HashMap;
 use std::net::SocketAddr;
-use tokio::net::{TcpListener, TcpStream};
+use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::net::{TcpListener, TcpStream};
 
 const IP: &str = "127.0.0.1";
+
+fn process_action(actions: &Vec<&str>) {
+    let action = actions[2];
+    match action {
+        "Register" => {}
+        "RequestNewCard" => {}
+        "GetCardBalance" => {}
+        "SetAccountLimit" => {}
+        "GetCards" => {}
+        "GetTotalBalance" => {}
+        "SetCardLimit" => {}
+        _ => eprintln!("[ERROR] Unknown action: {}", action)
+    }
+}
 
 async fn handle_connection(mut socket: TcpStream, peer_addr: SocketAddr) {
     let (reader, mut writer) = socket.split();
@@ -12,12 +28,19 @@ async fn handle_connection(mut socket: TcpStream, peer_addr: SocketAddr) {
         line.clear();
         match reader.read_line(&mut line).await {
             Ok(0) => {
-                println!("Hub {} disconnected.", peer_addr);
+                println!("{} has disconnected.", peer_addr);
                 return;
             }
             Ok(_) => {
-                println!("[{}] {}", peer_addr, line.trim());
-            },
+                let splitline: Vec<&str> = line.trim().split_whitespace().collect();
+                println!("[DEBUG] Splitline: {:#?}", splitline);
+                if splitline[0] == "Company" {
+                    process_action(&splitline);
+                    break;
+                } else {
+                    println!("[{}] {}", peer_addr, line.trim());
+                }
+            }
             Err(e) => {
                 eprintln!("[ERROR] Failed to read from socket: {}", e);
                 return;
@@ -45,7 +68,9 @@ async fn main() {
         }
     };
     println!("Starting service...");
-    let listener = TcpListener::bind(format!("{}:{}", IP, port)).await.expect("[ERROR] Failed to bind port.");
+    let listener = TcpListener::bind(format!("{}:{}", IP, port))
+        .await
+        .expect("[ERROR] Failed to bind port.");
     println!("Server running on port {}", port);
     loop {
         match listener.accept().await {

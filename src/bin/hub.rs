@@ -1,6 +1,6 @@
 use std::net::SocketAddr;
-use tokio::net::{TcpListener, TcpStream};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::net::{TcpListener, TcpStream};
 
 const IP: &str = "127.0.0.1";
 
@@ -17,7 +17,7 @@ async fn handle_connection(mut socket: TcpStream, peer_addr: SocketAddr) {
             }
             Ok(_) => {
                 println!("[{}] {}", peer_addr, line.trim());
-            },
+            }
             Err(e) => {
                 eprintln!("[ERROR] Failed to read from socket: {}", e);
                 return;
@@ -39,12 +39,11 @@ async fn main() {
 
     for i in 1..args.len() {
         if args[i] == "--name" {
-            name = Some(args[i+1].clone());
+            name = Some(args[i + 1].clone());
         } else if args[i] == "--root-server" {
-            root_server = Some(args[i+1].clone());
-        }
-        else if args[i] == "--port" {
-            port = match args[i+1].parse() {
+            root_server = Some(args[i + 1].clone());
+        } else if args[i] == "--port" {
+            port = match args[i + 1].parse() {
                 Ok(num) => Some(num),
                 Err(_) => {
                     eprintln!("[ERROR] Port is invalid: {}", args[2]);
@@ -63,14 +62,19 @@ async fn main() {
             println!("[OK] Connection with root server {}", root_server);
             sv_stream.write("Hello world!\n".as_bytes()).await;
             sv_stream
-        },
+        }
         Err(e) => {
-            eprintln!("[ERROR] Could not connect to root server {}: {}", root_server, e);
+            eprintln!(
+                "[ERROR] Could not connect to root server {}: {}",
+                root_server, e
+            );
             std::process::exit(1);
         }
     };
     println!("Starting server as {}...", name);
-    let listener = TcpListener::bind(format!("{}:{}", IP, port)).await.expect("[ERROR] Failed to bind port.");
+    let listener = TcpListener::bind(format!("{}:{}", IP, port))
+        .await
+        .expect("[ERROR] Failed to bind port.");
     println!("Hub running on port {}", port);
     loop {
         match listener.accept().await {
