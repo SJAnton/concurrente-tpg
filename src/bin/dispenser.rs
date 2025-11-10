@@ -1,0 +1,76 @@
+use tokio::net::TcpListener;
+
+use TP2::services::dispenser::{
+    argparse::parse_args, process::connect_to_server, serve::serve_client,
+};
+use std::error::Error;
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn Error>> {
+    let cli = parse_args()?;
+    println!("Starting service...");
+    println!("Server running on port {}", cli.port);
+    println!("Using {} as station server", cli.station_server);
+    println!(
+        "Testing station server connection ({})...",
+        cli.station_server
+    );
+
+    connect_to_server(&cli).await;
+    let addr = format!("0.0.0.0:{}", cli.port);
+    let listener = TcpListener::bind(&addr).await?;
+    loop {
+        let (socket, _) = listener.accept().await?;
+        tokio::spawn(async move {
+            serve_client(socket).await;
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use TP2::common::Message;
+
+    use super::*;
+
+    #[test]
+    fn message_fill_response_serializes() -> Result<(), Box<dyn Error>> {
+        let resp = Message::FillResponse {
+            success: true,
+            price: Some(4.14),
+            amount: Some(20.0),
+            total: Some(82.8),
+            currency: Some("USD".to_string()),
+            reason: None,
+        };
+        let b = serde_json::to_vec(&resp)?;
+        let decoded: Message = serde_json::from_slice(&b)?;
+        if let Message::FillResponse {
+            success,
+            price,
+            amount,
+            total: _,
+            currency,
+            reason,
+        } = decoded
+        {
+            assert!(success);
+            match price {
+                Some(p) => assert_eq!(p, 4.14),
+                None => panic!("price missing"),
+            }
+            match amount {
+                Some(a) => assert_eq!(a, 20.0),
+                None => panic!("amount missing"),
+            }
+            match currency {
+                Some(c) => assert_eq!(c, "USD"),
+                None => panic!("currency missing"),
+            }
+            assert!(reason.is_none());
+            Ok(())
+        } else {
+            panic!("unexpected variant");
+        }
+    }
+}
