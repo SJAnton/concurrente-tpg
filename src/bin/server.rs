@@ -1,15 +1,38 @@
 use std::collections::HashMap;
 use std::net::SocketAddr;
-use std::sync::{Arc, Mutex};
+use std::sync::{
+    Arc,
+    atomic::{AtomicU16, Ordering},
+};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::{TcpListener, TcpStream, tcp::WriteHalf};
+use tokio::sync::Mutex;
 
 const IP: &str = "127.0.0.1";
 
-fn process_action(actions: &Vec<&str>) {
+type CompanyId = Arc<AtomicU16>;
+type CompanyMap = Arc<Mutex<HashMap<u16, String>>>;
+
+async fn process_action(
+    actions: &Vec<&str>,
+    writer: &mut WriteHalf<'_>,
+    companies: CompanyMap,
+    next_id: CompanyId,
+) {
     let action = actions[2];
     match action {
-        "Register" => {}
+        "Register" => {
+            let company_name = actions[3];
+            let mut company_data = companies.lock().await;
+            let id = next_id.fetch_add(1, Ordering::SeqCst);
+            company_data.insert(id, company_name.to_string());
+            let _ = writer
+                .write(
+                    format!("[OK] Company registered {} with ID {}\n", company_name, id).as_bytes(),
+                )
+                .await;
+            println!("[DEBUG] Companies: {:#?}", *company_data);
+        }
         "RequestNewCard" => {}
         "GetCardBalance" => {}
         "SetAccountLimit" => {}
@@ -20,7 +43,12 @@ fn process_action(actions: &Vec<&str>) {
     }
 }
 
-async fn handle_connection(mut socket: TcpStream, peer_addr: SocketAddr) {
+async fn handle_connection(
+    mut socket: TcpStream,
+    peer_addr: SocketAddr,
+    companies: CompanyMap,
+    next_id: CompanyId,
+) {
     let (reader, mut writer) = socket.split();
     let mut reader = BufReader::new(reader);
     let mut line = String::new();
@@ -33,9 +61,9 @@ async fn handle_connection(mut socket: TcpStream, peer_addr: SocketAddr) {
             }
             Ok(_) => {
                 let splitline: Vec<&str> = line.trim().split_whitespace().collect();
-                println!("[DEBUG] Splitline: {:#?}", splitline);
+                //println!("[DEBUG] Splitline: {:#?}", splitline);
                 if splitline[0] == "Company" {
-                    process_action(&splitline);
+                    process_action(&splitline, &mut writer, companies, next_id).await;
                     break;
                 } else {
                     println!("[{}] {}", peer_addr, line.trim());
@@ -72,11 +100,19 @@ async fn main() {
         .await
         .expect("[ERROR] Failed to bind port.");
     println!("Server running on port {}", port);
+
+    let companies: CompanyMap = Arc::new(Mutex::new(HashMap::new()));
+    let next_id: CompanyId = Arc::new(AtomicU16::new(1));
     loop {
         match listener.accept().await {
             Ok((socket, peer_addr)) => {
                 println!("[OK] Connection received from {}", peer_addr);
-                tokio::spawn(handle_connection(socket, peer_addr));
+                tokio::spawn(handle_connection(
+                    socket,
+                    peer_addr,
+                    companies.clone(),
+                    next_id.clone(),
+                ));
             }
             Err(e) => {
                 eprintln!("[ERROR] Connection failed: {}", e);

@@ -1,5 +1,5 @@
-use std::io::Write;
-use std::net::{TcpListener, TcpStream};
+use std::io::{BufRead, BufReader, Write};
+use std::net::TcpStream;
 
 fn get_actions(args: &Vec<String>, i: usize) -> Vec<String> {
     let action = &args[i];
@@ -14,7 +14,7 @@ fn get_actions(args: &Vec<String>, i: usize) -> Vec<String> {
             actions.push(args[i + 1].clone());
             actions.push(args[i + 2].clone());
         }
-        _ => eprintln!("[ERROR] Unknown action: {}", action)
+        _ => eprintln!("[ERROR] Unknown action: {}", action),
     }
     actions
 }
@@ -44,10 +44,8 @@ fn main() {
 
     println!("[DEBUG] Actions: {:#?}", actions);
 
-    println!("Testing root server connection ({})", root_server);
     match TcpStream::connect(&root_server) {
         Ok(mut sv_stream) => {
-            println!("[OK] Connection with root server {}", root_server);
             let mut msg = String::from("Company ");
             if company_id == "0" {
                 msg.push_str("0 ");
@@ -57,7 +55,11 @@ fn main() {
             for action in actions {
                 msg.push_str(&format!("{} ", action));
             }
-            sv_stream.write(format!("{}\n", msg).as_bytes());
+            let _ = sv_stream.write(format!("{}\n", msg).as_bytes());
+            let mut reader = BufReader::new(sv_stream);
+            let mut response = String::new();
+            reader.read_line(&mut response).unwrap();
+            println!("{}", response.trim());
         }
         Err(e) => {
             eprintln!(

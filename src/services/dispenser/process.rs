@@ -1,10 +1,7 @@
 use futures::{SinkExt, StreamExt};
 use tokio_util::codec::{Framed, LengthDelimitedCodec};
 
-use crate::{
-    common::Message,
-    services::dispenser::argparse::Cli,
-};
+use crate::{common::Message, services::dispenser::argparse::Cli};
 
 pub async fn connect_to_server(cli: &Cli) {
     match tokio::net::TcpStream::connect(&cli.station_server).await {
