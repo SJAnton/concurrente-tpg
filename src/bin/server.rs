@@ -11,13 +11,12 @@ use tokio::sync::Mutex;
 const IP: &str = "127.0.0.1";
 
 // TODO: mover a un archivo aparte.
-type CompanyId = Arc<AtomicU32>;
+type IdCounter = Arc<AtomicU32>;
 type CompanyMap = Arc<Mutex<HashMap<u32, Company>>>;
 
 #[derive(Debug)]
 struct Card {
     card_id: u32,
-    company_id: u32,
     driver_id: u32,
     balance: u32,
     limit: u32,
@@ -26,7 +25,7 @@ struct Card {
 #[derive(Debug)]
 struct Company {
     name: String,
-    cards: Vec<Card>,
+    cards: HashMap<u32, Card>,
     account_limit: u32,
 }
 
@@ -34,63 +33,199 @@ async fn register(
     name: &str,
     writer: &mut WriteHalf<'_>,
     companies: CompanyMap,
-    next_id: CompanyId,
+    next_acc_id: IdCounter,
 ) {
     let mut company_data = companies.lock().await;
-    let id = next_id.fetch_add(1, Ordering::SeqCst);
+    let acc_id = next_acc_id.fetch_add(1, Ordering::SeqCst);
     company_data.insert(
-        id,
+        acc_id,
         Company {
             name: name.to_string(),
-            cards: Vec::new(),
+            cards: HashMap::new(),
             account_limit: 0,
         },
     );
     let _ = writer
-        .write(format!("[OK] Company registered {} with ID {}\n", name, id).as_bytes())
+        .write(format!("[OK] Company registered {} with ID {}\n", name, acc_id).as_bytes())
         .await;
     println!("[DEBUG] Companies: {:#?}", *company_data);
 }
 
+async fn request_new_card(
+    driver_id_str: &str,
+    writer: &mut WriteHalf<'_>,
+    companies: CompanyMap,
+    next_card_id: IdCounter,
+    acc_id: u32,
+) {
+    let mut company_data = companies.lock().await;
+    if !company_data.contains_key(&acc_id) {
+        let _ = writer
+            .write(format!("[ERROR] Could not find company with ID {}", acc_id).as_bytes())
+            .await;
+        return;
+    }
+    let driver_id =
+        str::parse::<u32>(driver_id_str).expect("Could not convert driver ID to integer.");
+    let company: &mut Company = company_data.get_mut(&acc_id).unwrap();
+    let id = next_card_id.fetch_add(1, Ordering::SeqCst);
+    company.cards.insert(
+        id,
+        Card {
+            card_id: id,
+            driver_id: driver_id,
+            balance: 0,
+            limit: 0,
+        },
+    );
+    let _ = writer
+        .write(
+            format!(
+                "[OK] Card registered with ID {} to driver ID {}\n",
+                id, driver_id_str
+            )
+            .as_bytes(),
+        )
+        .await;
+}
+
+async fn get_card_balance(
+    card_id_str: &str,
+    writer: &mut WriteHalf<'_>,
+    companies: CompanyMap,
+    acc_id: u32,
+) {
+    let mut company_data = companies.lock().await;
+    if !company_data.contains_key(&acc_id) {
+        let _ = writer
+            .write(format!("[ERROR] Could not find company with ID {}", acc_id).as_bytes())
+            .await;
+        return;
+    }
+    let card_id = str::parse::<u32>(card_id_str).expect("Could not convert card ID to integer.");
+    let company: &mut Company = company_data.get_mut(&acc_id).unwrap();
+    let cards = &company.cards;
+    if !cards.contains_key(&card_id) {
+        let _ = writer
+            .write(format!("[ERROR] Could not find card with ID {}", card_id_str).as_bytes())
+            .await;
+        return;
+    }
+    let card = cards.get(&card_id).unwrap();
+    let _ = writer
+        .write(format!("[OK] Balance of card {}: {}\n", card_id, card.balance).as_bytes())
+        .await;
+}
+
 async fn set_account_limit(
-    id: u32,
     limit_str: &str,
     writer: &mut WriteHalf<'_>,
     companies: CompanyMap,
+    acc_id: u32,
 ) {
     let mut company_data = companies.lock().await;
-    if !company_data.contains_key(&id) {
-        eprintln!("[ERROR] Could not find company with ID {}", id);
+    if !company_data.contains_key(&acc_id) {
+        let _ = writer
+            .write(format!("[ERROR] Could not find company with ID {}", acc_id).as_bytes())
+            .await;
         return;
     }
     let limit = str::parse::<u32>(limit_str).expect("Could not convert account limit to integer.");
-    let company: &mut Company = company_data.get_mut(&id).unwrap();
+    let company: &mut Company = company_data.get_mut(&acc_id).unwrap();
     company.account_limit = limit;
     let _ = writer
         .write(format!("[OK] Account limit set to {}\n", limit).as_bytes())
         .await;
     println!(
         "[DEBUG] New account limit for company ID {}: {}",
-        id, company.account_limit
+        acc_id, company.account_limit
     );
+}
+
+async fn get_cards(writer: &mut WriteHalf<'_>, companies: CompanyMap, acc_id: u32) {
+    let mut company_data = companies.lock().await;
+    if !company_data.contains_key(&acc_id) {
+        let _ = writer
+            .write(format!("[ERROR] Could not find company with ID {}", acc_id).as_bytes())
+            .await;
+        return;
+    }
+    let company: &mut Company = company_data.get_mut(&acc_id).unwrap();
+    let _ = writer
+        .write(format!("[OK] Cards: {:?}\n", company.cards).as_bytes())
+        .await;
+}
+
+async fn get_total_balance(writer: &mut WriteHalf<'_>, companies: CompanyMap, acc_id: u32) {
+    let mut company_data = companies.lock().await;
+    if !company_data.contains_key(&acc_id) {
+        let _ = writer
+            .write(format!("[ERROR] Could not find company with ID {}", acc_id).as_bytes())
+            .await;
+        return;
+    }
+    let company: &mut Company = company_data.get_mut(&acc_id).unwrap();
+    let cards = &company.cards;
+    let mut total_balance = 0;
+    for card in cards.values() {
+        total_balance += card.balance;
+    }
+    let _ = writer
+        .write(format!("[OK] Total balance: {}\n", total_balance).as_bytes())
+        .await;
+}
+
+async fn set_card_limit(
+    card_id_str: &str,
+    limit_str: &str,
+    writer: &mut WriteHalf<'_>,
+    companies: CompanyMap,
+    acc_id: u32,
+) {
+    let mut company_data = companies.lock().await;
+    if !company_data.contains_key(&acc_id) {
+        let _ = writer
+            .write(format!("[ERROR] Could not find company with ID {}", acc_id).as_bytes())
+            .await;
+        return;
+    }
+    let card_id = str::parse::<u32>(card_id_str).expect("Could not convert card ID to integer.");
+    let limit = str::parse::<u32>(limit_str).expect("Could not convert card limit to integer.");
+    let company: &mut Company = company_data.get_mut(&acc_id).unwrap();
+    let cards = &mut company.cards;
+    if !cards.contains_key(&card_id) {
+        let _ = writer
+            .write(format!("[ERROR] Could not find card with ID {}", card_id_str).as_bytes())
+            .await;
+        return;
+    }
+    let card = cards.get_mut(&card_id).unwrap();
+    card.limit = limit;
+    let _ = writer
+        .write(format!("[OK] Card {} limit set to {}\n", card_id_str, limit_str).as_bytes())
+        .await;
 }
 
 async fn process_action(
     actions: &Vec<&str>,
     writer: &mut WriteHalf<'_>,
     companies: CompanyMap,
-    next_id: CompanyId,
+    next_acc_id: IdCounter,
+    next_card_id: IdCounter,
 ) {
     let action = actions[2];
-    let id = str::parse::<u32>(actions[1]).expect("Could not convert ID to integer.");
+    let acc_id = str::parse::<u32>(actions[1]).expect("Could not convert ID to integer.");
+
     match action {
-        "Register" => register(actions[3], writer, companies, next_id).await,
-        "RequestNewCard" => {}
-        "GetCardBalance" => {}
-        "SetAccountLimit" => set_account_limit(id, actions[3], writer, companies).await,
-        "GetCards" => {}
-        "GetTotalBalance" => {}
-        "SetCardLimit" => {}
+        "Register" => register(actions[3], writer, companies, next_acc_id).await,
+        "RequestNewCard" => {
+            request_new_card(actions[3], writer, companies, next_card_id, acc_id).await
+        }
+        "GetCardBalance" => get_card_balance(actions[3], writer, companies, acc_id).await,
+        "SetAccountLimit" => set_account_limit(actions[3], writer, companies, acc_id).await,
+        "GetCards" => get_cards(writer, companies, acc_id).await,
+        "GetTotalBalance" => get_total_balance(writer, companies, acc_id).await,
+        "SetCardLimit" => set_card_limit(actions[3], actions[4], writer, companies, acc_id).await,
         _ => eprintln!("[ERROR] Unknown action: {}", action),
     }
 }
@@ -99,7 +234,8 @@ async fn handle_connection(
     mut socket: TcpStream,
     peer_addr: SocketAddr,
     companies: CompanyMap,
-    next_id: CompanyId,
+    next_acc_id: IdCounter,
+    next_card_id: IdCounter,
 ) {
     let (reader, mut writer) = socket.split();
     let mut reader = BufReader::new(reader);
@@ -113,9 +249,16 @@ async fn handle_connection(
             }
             Ok(_) => {
                 let splitline: Vec<&str> = line.trim().split_whitespace().collect();
-                println!("[DEBUG] Splitline: {:#?}", splitline);
+                //println!("[DEBUG] Splitline: {:#?}", splitline);
                 if splitline[0] == "Company" {
-                    process_action(&splitline, &mut writer, companies, next_id).await;
+                    process_action(
+                        &splitline,
+                        &mut writer,
+                        companies,
+                        next_acc_id,
+                        next_card_id,
+                    )
+                    .await;
                     break;
                 } else {
                     println!("[{}] {}", peer_addr, line.trim());
@@ -154,7 +297,8 @@ async fn main() {
     println!("Server running on port {}", port);
 
     let companies: CompanyMap = Arc::new(Mutex::new(HashMap::new()));
-    let next_id: CompanyId = Arc::new(AtomicU32::new(1));
+    let next_acc_id: IdCounter = Arc::new(AtomicU32::new(1));
+    let next_card_id: IdCounter = Arc::new(AtomicU32::new(1));
     loop {
         match listener.accept().await {
             Ok((socket, peer_addr)) => {
@@ -163,7 +307,8 @@ async fn main() {
                     socket,
                     peer_addr,
                     companies.clone(),
-                    next_id.clone(),
+                    next_acc_id.clone(),
+                    next_card_id.clone(),
                 ));
             }
             Err(e) => {
