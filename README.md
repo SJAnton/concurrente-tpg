@@ -44,8 +44,9 @@ un hub principal y uno de backup para garantizar redundancia.
 
 ![topología estaciones hub servidor](images/topología-estaciones-hub-servidor.png)
 
-La conexión desde la estación al hub será por WAN y para permitir operar de
-manera offline, todas las operaciones se escribirán en un archivo de log en
+La conexión desde la estación al hub será por WAN, utilizando el protocolo TCP
+para garantizar la entrega de datos de forma ordenada y sin errores. Para permitir
+operar de manera offline, todas las operaciones se escribirán en un archivo de log en
 cada estación. En caso de perder conexión, se seguirá operando con el archivo
 y se enviarán todas las operaciones juntas una vez recuperada. Durante ese
 tiempo se pueden generar incumplimientos a los límites establecidos por los
@@ -60,6 +61,14 @@ sistema, pero se mantendrá una réplica de datos en cada uno de los hubs. Para 
 sincronización de los datos se usará commit en dos fases, este algoritmo requiere
 un lider y la elección de líder se implementará con el algoritmo Ring así se
 minimizan los mensajes enviados.
+
+Cada hub manejará múltiples conexiones TCP de manera concurrente utilizando el
+crate Tokio para lanzar tareas de manera asincrónica, optimizando el uso de recursos.
+
+El líder es quien maneja las operaciones críticas distribuidas, de forma tal que
+es el único proceso que se encarga de modificar el estado del sistema. Recibe las
+operaciones de todos los otros procesos por medio del socket TcpStream, las encola
+y las ejecuta de manera secuencial, asegurando la exclusión mutua distribuida.
 
 ## Ejemplo de ejecución
 
@@ -113,6 +122,16 @@ struct Hub {
   - Recibe `Register {name}` de `company` para crear una compañía.
   - Recibe `RequestNewCard {driver_id, company_id}` de `company` para registrar
   nueva tarjeta.
+  - Recibe `GetCards {company_id}` de `company` para devolver las tarjetas de
+  esa compañía.
+  - Recibe `GetTotalBalance {company_id}` de `company` para devolver los consumos
+  totales del mes.
+  - Recibe `GetCardBalance {company_id, card_id}` de `company` para devolver los
+  consumos del mes de una tarjeta en particular.
+  - Recibe `SetAccountLimit {company_id}` de `company` para limitar la cuenta de
+  una compañía.
+  - Recibe `SetCardLimit {company_id, card_id}` de `company` para limitar una
+  tarjeta en particular de una compañía.
 
 - Casos de interés:
 
@@ -136,7 +155,11 @@ struct Hub {
 ### `company`
 - Estado interno:
 ```rust
-
+struct Company {
+    company_id: u32,
+    actions: Option<Vec<String>>,
+    msg: String,
+}
 ```
 - Mensajes que envía y recibe:
 
