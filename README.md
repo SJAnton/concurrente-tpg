@@ -31,7 +31,7 @@ offline.
 
 Como entidades secundarias tenemos:
 
-- **Surtidor**: Es el punto de contacto del conductor con la esción de servicio.
+- **Surtidor**: Es el punto de contacto del conductor con la estación de servicio.
 Un solo conductor puede utilizarlo a la vez. Cada estación de servicio cuenta
 con una cantidad fija de surtidores. Registrará la carga de combustible asociada
 a una tarjeta y se lo informará a la estación de servicio. Esta conexión siempre
@@ -45,15 +45,21 @@ un hub principal y uno de backup para garantizar redundancia.
 ![topología estaciones hub servidor](images/topología-estaciones-hub-servidor.png)
 
 La conexión desde la estación al hub será por WAN y para permitir operar de
-manera offline, todas las operaciones se esribirán en un archivo de log (WAL).
-En caso de perder conexión, se seguirá operando con el archivo y se enviarán
-todas las operaciones juntas una vez recuperada. Durante ese tiempo se pueden
-generar incumplimientos a los límites establecidos por los clientes. Se asume
-que esto será excepcional y que los clientes están informados sobre este riesgo.
+manera offline, todas las operaciones se escribirán en un archivo de log en
+cada estación. En caso de perder conexión, se seguirá operando con el archivo
+y se enviarán todas las operaciones juntas una vez recuperada. Durante ese
+tiempo se pueden generar incumplimientos a los límites establecidos por los
+clientes. Se asume que esto será excepcional y que los clientes están informados
+sobre este riesgo.
 
-El mismo esquema se usará para la comunicación entre los hubs y el servidor
-central.
+## Herramientas de concurrencia
 
+Los hubs formarán un cluster entre ellos, donde uno actuará como
+coordinador/líder. El coordinador se usará como fuente de verdad del estado del
+sistema, pero se mantendrá una réplica de datos en cada uno de los hubs. Para la
+sincronización de los datos se usará commit en dos fases, este algoritmo requiere
+un lider y la elección de líder se implementará con el algoritmo Ring así se
+minimizan los mensajes enviados.
 
 ## Ejemplo de ejecución
 
@@ -63,47 +69,108 @@ central.
 
 Este diagrama muestra las conexiones para este ejemplo concreto.
 
-![ejemplo de topología](images/ejemplo-topología.png)
-
-### `server`
-
-Servidor principal. Es el primer servicio que tiene que arrancar.
-
-Parámetros:
-
-- `--port`: puerto donde escuchará peticiones.
-
-Ejemplo:
-
-```text
-$ ./server --port 3312
-Starting service...
-Server running on port 3312
-Connection received from hub: cordoba-calamuchita-1
-...
-```
+## Actores
 
 ### `hub`
 
-Una vez iniciado el servidor principal (asumiendo `127.0.0.1:3312`), se pueden
-iniciar N hubs.
+- Estado interno:
+
+```rs
+struct Transaction {
+    type: String,
+    card_id: u32,
+    amount: f32,
+}
+
+struct Card {
+    card_id: u32,
+    driver_id: u32,
+    balance: u32,
+    limit: u32,
+}
+
+struct Company {
+    name: String,
+    account_limit: u32,
+    cards: HashMap<u32, Card>,
+    balance: u32,
+}
+
+struct Hub {
+    hub_ring: Vec<IpAddr>,
+    transactions: Vec<Transaction>,
+    card_company_mapping: HashMap<u32, u32>, // CardId,  CompanyId
+    companies: HashMap<u32, Company>,
+    leader: Option<TcpStream>,
+    log: File,
+    log_mtx: Mutex,
+    is_leader: bool,
+}
+```
+
+- Mensajes que envía y recibe:
+
+  - Recibe `Register {name}` de `company` para crear una compañía.
+  - Recibe `RequestNewCard {driver_id, company_id}` de `company` para registrar
+  nueva tarjeta.
+
+- Casos de interés:
+
+### `service-station`
+- Estado interno:
+```rust
+
+```
+- Mensajes que envía y recibe:
+
+- Casos de interés:
+
+### `dispenser`
+- Estado interno:
+```rust
+
+```
+- Mensajes que envía y recibe:
+
+- Casos de interés:
+### `company`
+- Estado interno:
+```rust
+
+```
+- Mensajes que envía y recibe:
+
+- Casos de interés:
+### `driver`
+- Estado interno:
+```rust
+
+```
+- Mensajes que envía y recibe:
+
+- Casos de interés:
+
+# TODO actualizar gráficos
+![ejemplo de topología](images/ejemplo-topología.png)
+
+### `hub`
 
 Parámetros:
 
+- `--id`: Id.
 - `--name`: Nombre identificatorio.
 - `--port`: Puerto donde escuchará peticiones de las estaciones.
-- `--root-server`: Dirección del servidor principal.
+- `--hubs`: Direcciones de los hubs.
 
 
 ```text
 $ ./hub \
+    --id 1 \
     --port 2110 \
     --name cordoba-calamuchita-1 \
-    --root-server 127.0.0.1:3312
+    --hubs 127.0.0.1:3312,127.0.0.1:3313,127.0.0.1:3314,127.0.0.1:3315
 Starting service...
 Server running on port 2110
-Testing root server connection (127.0.0.1:3312)...
-[OK] Connection with root server 127.0.0.1:3312
 Connection received from service station "Flo's V8 Café".
 ...
 ```
@@ -165,7 +232,7 @@ Cliente que usarán las empresas para interactuar con el sistema.
 Parámetros:
 
 - `--company-id`: Identificador de la empresa.
-- `--root-server`: Dirección del servidor principal.
+- `--hub-server`: Dirección del hub de consulta.
 - `--action`: Acción que solicita la empresa. Valores posibles:
   - `Register`: Registra la empresa para operar.
   - `RequestNewCard`: Solicita el alta de una nueva tarjeta para un conductor.
@@ -181,7 +248,7 @@ Ejemplos:
 1. Registro de una compañía en el sistema
 
 ```text
-$ ./company --root-server 127.0.0.1:3312 \
+$ ./company --hub-server 127.0.0.1:3312 \
     --action Register "Coca-Cola"
 {
     "success": true,
@@ -195,7 +262,7 @@ Por simplicidad, no habrá mecanismos de autenticación.
 2. Solicitud de tarjetas
 
 ```text
-$ ./company --root-server 127.0.0.1:3312 \
+$ ./company --hub-server 127.0.0.1:3312 \
     --company-id 51 \
     --action RequestNewCard 331
 {
@@ -206,7 +273,7 @@ $ ./company --root-server 127.0.0.1:3312 \
 ```
 
 ```text
-$ ./company --root-server 127.0.0.1:3312 \
+$ ./company --hub-server 127.0.0.1:3312 \
     --company-id 51 \
     --action GetCards
 [
@@ -229,7 +296,7 @@ $ ./company --root-server 127.0.0.1:3312 \
 3. Consulta de saldos
 
 ```text
-$ ./company --root-server 127.0.0.1:3312 \
+$ ./company --hub-server 127.0.0.1:3312 \
     --company-id 51 \
     --action GetTotalBalance
 {
@@ -240,7 +307,7 @@ $ ./company --root-server 127.0.0.1:3312 \
 ```
 
 ```text
-$ ./company --root-server 127.0.0.1:3312 \
+$ ./company --hub-server 127.0.0.1:3312 \
     --company-id 51 \
     --action GetCardBalance 71862
 {
@@ -253,7 +320,7 @@ $ ./company --root-server 127.0.0.1:3312 \
 4. Establecer límites
 
 ```text
-$ ./company --root-server 127.0.0.1:3312 \
+$ ./company --hub-server 127.0.0.1:3312 \
     --company-id 51 \
     --action SetAccountLimit 10000
 {
@@ -262,7 +329,7 @@ $ ./company --root-server 127.0.0.1:3312 \
 ```
 
 ```text
-$ ./company --root-server 127.0.0.1:3312 \
+$ ./company --hub-server 127.0.0.1:3312 \
     --company-id 51 \
     --action SetCardLimit 71862 10000
 {
