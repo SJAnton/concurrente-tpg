@@ -132,26 +132,67 @@ struct Hub {
   una compañía.
   - Recibe `SetCardLimit {company_id, card_id}` de `company` para limitar una
   tarjeta en particular de una compañía.
+  - Recibe `Fill {service_station_id, card_id, amount}` de `service-station`
+  para informar la carga de combustible y responde con estado de la operación.
+  - Recibe y envía `Election {hub_ids}` de otros hubs para coordinar la
+  elección de líder.
+  - Recibe y envía `Coordinator {hub_id}` del hub líder.
+  - Recibe y envía `Prepare`, `Ready`, `Commit` y `Finished` para la sincronización
+  de las réplicas con 2PC.
 
 - Casos de interés:
+  - Los hubs se pueden reiniciar y van a mantener la base de datos.
+  - Los hubs si pierden conexión a otros hubs, mantendrán las operaciones
+  locales y las enviarán una vez que recupera la conexión.
+  - Si se cae el hub líder, se asignará un nuevo líder con el algoritmo de Ring.
+  Riesgo de pérdida de información si no se llega a replicar en el resto de los
+  hubs.
 
 ### `service-station`
 - Estado interno:
-```rust
 
+```rust
+struct ServiceStation {
+    name: String,
+    hubs: Vec<TcpStream>,
+    dispensers: Vec<TcpStream>,
+    logfile: File,
+    logfile_mtx: Mutex,
+}
 ```
+
 - Mensajes que envía y recibe:
+  - Recibe `Fill {card_id, amount}` del `dispenser` y le responde con la
+  respuesta del hub.
+  - Envía `Fill {service_station_id, card_id, amount}` al `hub` informando una
+  carga para una tarjeta. La operación se escribirá en un archivo local y hasta
+  que no se confirma que se haya envíado no se borra del archivo.
 
 - Casos de interés:
+  - Si pierde conexión con el hub con el que se está comunicando, se irá rotando
+  en una lista con los hubs configurados (no necesariamente todos los hubs
+  que existan). En caso de no poder comunicarse con ninguno, se mantendrán las
+  operaciones en el archivo de log y se enviarán una vez recuperada la conexión.
+  Esto puede generar eventual incumplimiento de los límites.
+  - Si se reinicia, se procesarán los mensajes que quedaron en el log al inicio
+  del sistema.
 
 ### `dispenser`
 - Estado interno:
 ```rust
-
+struct Dispenser {
+    service_station: TcpStream,
+}
 ```
 - Mensajes que envía y recibe:
+  - Recibe `Fill {card_id, amount}` del `service-station` y le responde con la
+  respuesta de la estación de servicio.
 
 - Casos de interés:
+  - Para simular un surtidor de la vida real, aceptará conexiones de una a la
+  vez. Cada dispenser responde a una única estación de servicio. Cada estación
+  de servicio tendrá múltiples dispenser.
+
 ### `company`
 - Estado interno:
 ```rust
@@ -162,18 +203,45 @@ struct Company {
 }
 ```
 - Mensajes que envía y recibe:
+  
+  - Envía `Register {name}` al `hub` para crearse.
+  - Envía `RequestNewCard {driver_id, company_id}` al `hub` para registrar una
+  nueva tarjeta.
+  - Envía `GetCards {company_id}` al `hub` para devolver las tarjetas de
+  esa compañía.
+  - Envía `GetTotalBalance {company_id}` al `hub` para devolver los consumos
+  totales del mes.
+  - Envía `GetCardBalance {company_id, card_id}` al `hub` para devolver los
+  consumos del mes de una tarjeta en particular.
+  - Envía `SetAccountLimit {company_id}` al `hub` para limitar la cuenta de
+  una compañía.
+  - Envía `SetCardLimit {company_id, card_id}` al `hub` para limitar una
+  tarjeta en particular de una compañía.
 
 - Casos de interés:
+  - Actuará meramente como cliente.
+  - Es la interfaz de las empresas cliente con el sistema.
+  - Se comunicará con alguno de los hubs para obtener la información, en caso de
+  no obtener respuesta se asume que está fuera de servicio y se debe intentar
+  con otro hub en servicio.
+
 ### `driver`
 - Estado interno:
 ```rust
-
+struct Driver {
+    card_id: u32,
+    driver_id: u32,
+}
 ```
 - Mensajes que envía y recibe:
+  - Envía `Fill {card_id, amount}` al `dispenser` y le responde con la
+  respuesta de la estación de servicio.
 
 - Casos de interés:
+  - Actuará meramente como cliente.
+  - En caso de no poder comunicarse con el dispenser, se asumirá que está fuera
+  de servicio.
 
-# TODO actualizar gráficos
 ![ejemplo de topología](images/ejemplo-topología.png)
 
 ### `hub`
