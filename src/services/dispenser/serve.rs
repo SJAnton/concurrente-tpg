@@ -2,7 +2,7 @@ use futures::{SinkExt, StreamExt};
 use tokio::net::TcpStream;
 use tokio_util::codec::{Framed, LengthDelimitedCodec};
 
-use crate::common::Message;
+use crate::services::common::messages::Message;
 
 pub async fn serve_client(socket: TcpStream) {
     let mut framed = Framed::new(socket, LengthDelimitedCodec::new());

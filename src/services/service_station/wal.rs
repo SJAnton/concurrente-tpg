@@ -1,6 +1,7 @@
 use tokio::fs;
 
-use crate::common::Message;
+use crate::services::common::listener_pool::TcpStreamPool;
+use crate::services::common::messages::Message;
 use crate::services::service_station::forwarder::retry_loop;
 use std::error::Error;
 use std::sync::Arc;
@@ -61,11 +62,12 @@ pub async fn rewrite_wal(path: &str, remaining: &[Message]) -> Result<(), Box<dy
 }
 
 pub async fn start_wal_loader(
-    hubs_list: Arc<Vec<String>>,
+    pool: TcpStreamPool,
 ) -> Result<Arc<AsyncMutex<Vec<Message>>>, Box<dyn Error>> {
     let queue: Arc<AsyncMutex<Vec<Message>>> = Arc::new(AsyncMutex::new(load_wal(WAL_PATH).await?));
     let q = queue.clone();
-    tokio::spawn(retry_loop(q, hubs_list.clone()));
+    let arc_pool = Arc::new(AsyncMutex::new(pool));
+    tokio::spawn(async { retry_loop(q, arc_pool).await });
     Ok(queue)
 }
 

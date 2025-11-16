@@ -1,7 +1,7 @@
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpStream;
 
-fn get_actions(args: &Vec<String>, i: usize) -> Vec<String> {
+fn get_actions(args: &[String], i: usize) -> Vec<String> {
     let action = &args[i];
     let mut actions: Vec<String> = Vec::with_capacity(3);
     actions.push(args[i].clone());

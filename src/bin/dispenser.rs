@@ -1,9 +1,9 @@
 use tokio::net::TcpListener;
 
-use TP2::services::dispenser::{
+use std::error::Error;
+use tp2::services::dispenser::{
     argparse::parse_args, process::connect_to_server, serve::serve_client,
 };
-use std::error::Error;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
@@ -29,7 +29,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
 #[cfg(test)]
 mod tests {
-    use TP2::common::Message;
+    use tp2::services::common::messages::Message;
 
     use super::*;
 

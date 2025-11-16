@@ -1,7 +1,7 @@
-use TP2::services::driver::process::process_fillup;
+use tp2::services::driver::process::process_fillup;
 
-use TP2::services::driver::argparse::parse_args;
 use std::error::Error;
+use tp2::services::driver::argparse::parse_args;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {

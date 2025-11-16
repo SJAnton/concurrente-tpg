@@ -3,9 +3,9 @@ use std::sync::Arc;
 use tokio::sync::Mutex as AsyncMutex;
 use tokio_util::codec::{Framed, LengthDelimitedCodec};
 
-use crate::{
-    common::Message,
-    services::service_station::{
+use crate::services::{
+    common::{listener_pool::TcpStreamPool, messages::Message},
+    service_station::{
         forwarder::forward_to_hub,
         wal::{append_wal, rewrite_wal},
     },
@@ -25,7 +25,7 @@ pub async fn send_health_ack(framed: &mut Framed<tokio::net::TcpStream, LengthDe
 pub async fn process_fill(
     msg: Message,
     q: Arc<AsyncMutex<Vec<Message>>>,
-    main_hub: Option<String>,
+    pool: &mut TcpStreamPool,
 ) {
     if let Err(e) = append_wal(WAL_PATH, &msg).await {
         println!("ERROR: failed to append wal: {}", e);
@@ -40,9 +40,7 @@ pub async fn process_fill(
         }
     }
 
-    if let Some(hub) = main_hub.as_ref()
-        && forward_to_hub(hub, &msg).await
-    {
+    if forward_to_hub(pool, &msg).await {
         let mut guard = q.lock().await;
         if let Some(pos) = guard.iter().position(|m| m == &msg) {
             guard.remove(pos);
