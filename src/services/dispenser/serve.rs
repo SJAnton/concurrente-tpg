@@ -1,51 +1,42 @@
-use futures::{SinkExt, StreamExt};
 use tokio::net::TcpStream;
-use tokio_util::codec::{Framed, LengthDelimitedCodec};
 
-use crate::services::common::messages::Message;
+use crate::services::common::{message_frame::MessageFramed, messages::Message, tcpstream_pool::TcpStreamPool};
 
-pub async fn serve_client(socket: TcpStream) {
-    let mut framed = Framed::new(socket, LengthDelimitedCodec::new());
-    while let Some(frame) = framed.next().await {
-        if let Ok(bytes) = frame
-            && let Ok(msg) = serde_json::from_slice::<Message>(&bytes)
-        {
-            match msg {
-                Message::Fill { card_id: _, liters } => {
-                    let price = 4.14;
-                    let total = price * liters;
-                    let resp = Message::FillResponse {
-                        success: true,
-                        price: Some(price),
-                        amount: Some(liters),
-                        total: Some(total),
-                        currency: Some("USD".to_string()),
-                        reason: None,
-                    };
-                    match serde_json::to_vec(&resp) {
-                        Ok(payload) => {
-                            let _ = framed.send(payload.into()).await;
-                        }
-                        Err(e) => {
-                            println!("ERROR: failed to serialize FillResponse: {}", e)
-                        }
-                    }
+const PRICE: f64 = 4.14;
+const CURRENCY: &str = "USD";
+
+pub async fn serve_client(service_station: &mut TcpStreamPool, driver: TcpStream) {
+    let mut frame = MessageFramed::new(driver);
+    if let Ok(msg) = frame.receive().await {
+        match msg {
+            Message::Fill {liters, ..} => {
+
+                if let Ok(response) = process_fillup(liters, service_station).await &&
+                    let Ok(_) = frame.send(&response).await {
+                    println!("INFO: Processed fill request");
+                } else {
+                    println!("ERROR: Could not process fill request");
                 }
-                Message::SaleRecord(sale) => {
-                    println!(
-                        "INFO: Dispenser received SaleRecord for vehicle {} liters {}",
-                        sale.vehicle_id, sale.liters
-                    );
-                }
-                Message::StationBatch(batch) => {
-                    println!(
-                        "INFO: Dispenser received StationBatch for station {} with {} sales",
-                        batch.station_id,
-                        batch.sales.len()
-                    );
-                }
-                _ => {}
+            }
+            _ => {
+                println!("WARN: Unknown message {:?}", msg);
             }
         }
     }
+}
+
+async fn process_fillup(liters: f64, service_station: &mut TcpStreamPool) -> Result<Message, String> {
+    let price = PRICE;
+    let resp = Message::FillResponse {
+        success: true,
+        price: Some(price),
+        amount: Some(liters),
+        total: None,
+        currency: Some(CURRENCY.to_string()),
+        reason: None,
+    };
+
+    service_station.send_message(&resp).await?;
+    service_station.receive_message().await
+
 }

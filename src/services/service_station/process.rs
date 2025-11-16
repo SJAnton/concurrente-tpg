@@ -1,10 +1,8 @@
-use futures::SinkExt;
 use std::sync::Arc;
 use tokio::sync::Mutex as AsyncMutex;
-use tokio_util::codec::{Framed, LengthDelimitedCodec};
 
 use crate::services::{
-    common::{listener_pool::TcpStreamPool, messages::Message},
+    common::{message_frame::MessageFramed, tcpstream_pool::TcpStreamPool, messages::Message},
     service_station::{
         forwarder::forward_to_hub,
         wal::{append_wal, rewrite_wal},
@@ -13,12 +11,9 @@ use crate::services::{
 
 const WAL_PATH: &str = "service_station_wal.jsonl";
 
-pub async fn send_health_ack(framed: &mut Framed<tokio::net::TcpStream, LengthDelimitedCodec>) {
-    match serde_json::to_vec(&Message::HealthAck) {
-        Ok(payload) => {
-            let _ = framed.send(payload.into()).await;
-        }
-        Err(e) => println!("ERROR: failed to serialize healthack: {}", e),
+pub async fn send_health_ack(message_framed: &mut MessageFramed) {
+    if let Err(e) = message_framed.send(&Message::HealthAck).await {
+        println!("ERROR: failed to send health ack: {}", e);
     }
 }
 

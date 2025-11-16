@@ -1,35 +1,17 @@
-use futures::{SinkExt, StreamExt};
-use tokio::net::TcpStream;
-use tokio_util::codec::{Framed, LengthDelimitedCodec};
-
 use super::argparse::Cli;
-use crate::services::common::messages::Message;
+use crate::services::common::{tcpstream_pool::TcpStreamPool, messages::Message};
 use std::error::Error;
 
 pub async fn process_fillup(cli: &Cli) -> Result<(), Box<dyn Error>> {
     let liters: f64 = cli.amount;
-
-    let stream = TcpStream::connect(&cli.dispenser_server)
-        .await
-        .map_err(|e| format!("error connecting to dispenser: {}", e))?;
-    let mut framed = Framed::new(stream, LengthDelimitedCodec::new());
-    let bs = serde_json::to_vec(&Message::Fill {
+    let mut pool: TcpStreamPool = TcpStreamPool::new(vec![cli.dispenser_server.clone()]);
+    pool.send_message(&Message::Fill {
         card_id: cli.card_id,
         liters,
-    })
-    .map_err(|e| format!("serialize error: {}", e))?;
-    framed
-        .send(bs.into())
-        .await
-        .map_err(|e| format!("failed to send fill: {}", e))?;
+    }).await?;
 
-    let frame_res = framed
-        .next()
-        .await
-        .ok_or_else(|| "no response from dispenser".to_string())?;
-    let resp = frame_res.map_err(|e| format!("frame read error: {}", e))?;
-    let msg: Message =
-        serde_json::from_slice(&resp).map_err(|e| format!("failed to decode reply: {}", e))?;
+    let msg = pool.receive_message().await?;
+
     show_response(&msg)
 }
 
@@ -44,10 +26,10 @@ fn show_response(msg: &Message) -> Result<(), Box<dyn Error>> {
             currency,
         } => {
             if !success {
-                println!("FillUp operation failed: {:?}", reason);
+                println!("ERROR: FillUp operation failed: {:?}", reason);
             } else {
                 println!(
-                    "Fill up operation succeeded.\n \
+                    "INFO: Fill up operation succeeded.\n \
                     {}{} x {} l = {}{}\n",
                     currency.clone().ok_or("Missing currency")?,
                     price.ok_or("Missing price")?,
@@ -57,7 +39,7 @@ fn show_response(msg: &Message) -> Result<(), Box<dyn Error>> {
                 );
             }
         }
-        _ => println!("Unknown response: {}", serde_json::to_string_pretty(&msg)?),
+        _ => println!("WARN: Unknown response: {}", serde_json::to_string_pretty(&msg)?),
     }
     Ok(())
 }

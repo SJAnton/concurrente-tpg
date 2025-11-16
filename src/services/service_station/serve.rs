@@ -1,9 +1,8 @@
 use tokio::{net::TcpStream, sync::Mutex as AsyncMutex};
-use tokio_util::codec::{Framed, LengthDelimitedCodec};
 
 use crate::{
-    services::common::{listener_pool::TcpStreamPool, messages::Message},
-    services::service_station::process::{process_fill, send_health_ack},
+    services::common::{message_frame::MessageFramed, tcpstream_pool::TcpStreamPool, messages::Message},
+    services::service_station::process::process_fill,
 };
 use std::sync::Arc;
 
@@ -12,16 +11,26 @@ pub async fn serve_client(
     q: Arc<AsyncMutex<Vec<Message>>>,
     pool: &mut TcpStreamPool,
 ) {
-    let mut framed = Framed::new(client, LengthDelimitedCodec::new());
-    while let Ok(msg) = (*pool).receive_message().await {
+    let mut message_framed = MessageFramed::new(client);
+    while let Ok(msg) = message_framed.receive().await {
         match &msg {
-            Message::Health => {
-                send_health_ack(&mut framed).await;
-            }
-            Message::Fill { .. } => {
+            Message::FillResponse { price, amount, currency, ..} => {
                 process_fill(msg.clone(), q.clone(), pool).await;
+                let response = Message::FillResponse {
+                    success: true,
+                    price: *price,
+                    amount: *amount,
+                    total: price.zip(*amount).map(|(p, a)| p * a),
+                    currency: currency.clone(),
+                    reason: None,
+                };
+                message_framed.send(&response).await.unwrap_or_else(|e| {
+                    println!("ERROR: failed to send fill response: {}", e);
+                });
             }
-            _ => {}
+            _ => {
+                println!("WARN: Unknown operation {:?}", msg);
+            }
         }
     }
 }

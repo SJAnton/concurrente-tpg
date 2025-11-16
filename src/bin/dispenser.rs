@@ -1,9 +1,9 @@
 use tokio::net::TcpListener;
 
 use std::error::Error;
-use tp2::services::dispenser::{
-    argparse::parse_args, process::connect_to_server, serve::serve_client,
-};
+use tp2::services::{common::tcpstream_pool::TcpStreamPool, dispenser::{
+    argparse::parse_args, serve::serve_client,
+}};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
@@ -11,18 +11,16 @@ async fn main() -> Result<(), Box<dyn Error>> {
     println!("Starting service...");
     println!("Server running on port {}", cli.port);
     println!("Using {} as station server", cli.station_server);
-    println!(
-        "Testing station server connection ({})...",
-        cli.station_server
-    );
 
-    connect_to_server(&cli).await;
+    let station_server = cli.station_server.clone();
     let addr = format!("0.0.0.0:{}", cli.port);
     let listener = TcpListener::bind(&addr).await?;
     loop {
         let (socket, _) = listener.accept().await?;
+        let server = station_server.clone();
         tokio::spawn(async move {
-            serve_client(socket).await;
+            let mut pool = TcpStreamPool::new(vec![server]);
+            serve_client(&mut pool, socket).await;
         });
     }
 }
