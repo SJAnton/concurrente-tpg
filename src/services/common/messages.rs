@@ -28,19 +28,27 @@ pub enum Message {
     HealthAck,
 
     // Dispenser/driver actions
-    Fill {
-        card_id: u64,
-        liters: f64,
+    FillRequest {
+        card_id: u32,
+        amount: f32,
     },
     FillResponse {
-        success: bool,
-        price: Option<f64>,
-        amount: Option<f64>,
-        total: Option<f64>,
+        card_id: u32,
+        price: Option<f32>,
+        amount: Option<f32>,
         currency: Option<String>,
-        reason: Option<String>,
     },
-
+    FillProcessed {
+        card_id: u32,
+        price: Option<f32>,
+        amount: Option<f32>,
+        total: Option<f32>,
+        currency: Option<String>,
+    },
+    FillSuccess,
+    FillError {
+        reason: String,
+    },
     SaleRecord(SaleRecord),
     StationBatch(StationBatch),
 }

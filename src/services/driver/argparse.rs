@@ -3,9 +3,9 @@ use std::error::Error;
 #[derive(Debug)]
 pub struct Cli {
     pub dispenser_server: String,
-    pub card_id: u64,
+    pub card_id: u32,
     pub action: String,
-    pub amount: f64,
+    pub amount: f32,
 }
 
 pub fn parse_args(args: &[String]) -> Result<Cli, Box<dyn Error>> {
@@ -20,13 +20,13 @@ pub fn parse_args(args: &[String]) -> Result<Cli, Box<dyn Error>> {
                 dispenser_server = iter.next();
             }
             "--card-id" => {
-                card_id = iter.next().and_then(|s| s.parse::<u64>().ok());
+                card_id = iter.next().and_then(|s| s.parse::<u32>().ok());
             }
             "--action" => {
                 action = iter.next();
             }
             "--amount" => {
-                amount = iter.next().and_then(|s| s.parse::<f64>().ok());
+                amount = iter.next().and_then(|s| s.parse::<f32>().ok());
             }
             _ => {}
         }

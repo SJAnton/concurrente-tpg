@@ -1,12 +1,13 @@
 use std::sync::Arc;
 use tokio::sync::Mutex as AsyncMutex;
 
-use crate::{
-    services::common::{tcpstream_pool::TcpStreamPool, messages::Message},
-    services::service_station::wal::{WAL_PATH, rewrite_wal},
-};
+use crate::services::common::{messages::Message, tcpstream_pool::TcpStreamPool, wal::Wal};
 
-pub async fn retry_loop(q: Arc<AsyncMutex<Vec<Message>>>, pool: Arc<AsyncMutex<TcpStreamPool>>) {
+pub async fn retry_loop(
+    wal: Arc<Wal>,
+    q: Arc<AsyncMutex<Vec<Message>>>,
+    pool: Arc<AsyncMutex<TcpStreamPool>>,
+) {
     loop {
         {
             let mut guard = q.lock().await;
@@ -15,12 +16,14 @@ pub async fn retry_loop(q: Arc<AsyncMutex<Vec<Message>>>, pool: Arc<AsyncMutex<T
                 if let Some(msg) = guard.get(i)
                     && pool.lock().await.send_message(msg).await.is_ok()
                 {
+                    println!("INFO: Message sent {:?}", msg);
                     guard.remove(i);
                 } else {
+                    println!("ERROR: Could not send message");
                     i += 1;
                 }
             }
-            if let Err(e) = rewrite_wal(WAL_PATH, &guard).await {
+            if let Err(e) = wal.rewrite(&guard).await {
                 println!("ERROR: failed to rewrite wal: {}", e);
             }
         }

@@ -1,4 +1,3 @@
-
 use tokio::net::TcpStream;
 
 use crate::services::common::{message_frame::MessageFramed, messages::Message};
@@ -46,11 +45,9 @@ impl TcpStreamPool {
     pub async fn send_message(&mut self, msg: &Message) -> Result<(), String> {
         self.ensure_connection().await?;
 
-        let message_framed = self.message_framed.as_mut()
-            .ok_or( "ERROR: Message frame")?;
-        
+        let message_framed = self.message_framed.as_mut().ok_or("ERROR: Message frame")?;
+
         match message_framed.send(msg).await {
-            
             Ok(()) => Ok(()),
             Err(e) => {
                 self.reset();
@@ -62,9 +59,8 @@ impl TcpStreamPool {
     pub async fn receive_message(&mut self) -> Result<Message, String> {
         self.ensure_connection().await?;
 
-        let message_framed = self.message_framed.as_mut()
-        .ok_or( "ERROR: Message frame")?;
-        
+        let message_framed = self.message_framed.as_mut().ok_or("ERROR: Message frame")?;
+
         match message_framed.receive().await {
             Ok(msg) => Ok(msg),
             Err(e) => {

@@ -1,10 +1,13 @@
 use tokio::net::TcpListener;
 
-use std::error::Error;
+use std::{error::Error, sync::Arc};
+use tokio::sync::Mutex as AsyncMutex;
 use tp2::services::{
-    common::tcpstream_pool::TcpStreamPool,
+    common::{tcpstream_pool::TcpStreamPool, wal::Wal},
     service_station::{argparse::parse_args, serve::serve_client, wal::start_wal_loader},
 };
+
+pub const WAL_PATH: &str = "service_station_wal.jsonl";
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
@@ -14,7 +17,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
     println!("Connection received from service station \"{}\".", cli.name);
 
     let pool = TcpStreamPool::new(hubs_list.clone());
-    let queue = start_wal_loader(pool).await?;
+    let wal = Wal::new(format!("{}-{}", cli.name.to_lowercase(), WAL_PATH));
+    let queue = start_wal_loader(&wal, pool).await?;
+    let w = Arc::new(AsyncMutex::new(wal));
 
     let addr = format!("0.0.0.0:{}", cli.port);
     let listener = TcpListener::bind(&addr).await?;
@@ -22,10 +27,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
     loop {
         let (client_socket, _) = listener.accept().await?;
         let q = queue.clone();
+        let w_clone = w.clone();
         let hubs = hubs_list.clone();
         tokio::spawn(async move {
             let mut client_pool = TcpStreamPool::new(hubs);
-            serve_client(client_socket, q, &mut client_pool).await;
+            serve_client(w_clone, client_socket, q, &mut client_pool).await;
         });
     }
 }
