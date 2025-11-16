@@ -16,7 +16,9 @@ type CompanyMap = Arc<Mutex<HashMap<u32, Company>>>;
 
 #[derive(Debug)]
 struct Card {
+    #[allow(dead_code)]
     card_id: u32,
+    #[allow(dead_code)]
     driver_id: u32,
     balance: u32,
     limit: u32,
@@ -24,6 +26,7 @@ struct Card {
 
 #[derive(Debug)]
 struct Company {
+    #[allow(dead_code)]
     name: String,
     cards: HashMap<u32, Card>,
     account_limit: u32,
@@ -73,7 +76,7 @@ async fn request_new_card(
         id,
         Card {
             card_id: id,
-            driver_id: driver_id,
+            driver_id,
             balance: 0,
             limit: 0,
         },
@@ -207,7 +210,7 @@ async fn set_card_limit(
 }
 
 async fn process_action(
-    actions: &Vec<&str>,
+    actions: &[&str],
     writer: &mut WriteHalf<'_>,
     companies: CompanyMap,
     next_acc_id: IdCounter,
@@ -248,7 +251,7 @@ async fn handle_connection(
                 return;
             }
             Ok(_) => {
-                let splitline: Vec<&str> = line.trim().split_whitespace().collect();
+                let splitline: Vec<&str> = line.split_whitespace().collect();
                 //println!("[DEBUG] Splitline: {:#?}", splitline);
                 if splitline[0] == "Company" {
                     process_action(

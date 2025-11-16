@@ -5,7 +5,7 @@ use tokio::net::{TcpListener, TcpStream};
 const IP: &str = "127.0.0.1";
 
 async fn handle_connection(mut socket: TcpStream, peer_addr: SocketAddr) {
-    let (reader, mut writer) = socket.split();
+    let (reader, _) = socket.split();
     let mut reader = BufReader::new(reader);
     let mut line = String::new();
     loop {
@@ -57,10 +57,10 @@ async fn main() {
     let root_server = root_server.expect("[ERROR] Missing argument --root-server");
 
     println!("Testing root server connection ({})", root_server);
-    let mut sv_stream = match TcpStream::connect(&root_server).await {
+    let _ = match TcpStream::connect(&root_server).await {
         Ok(mut sv_stream) => {
             println!("[OK] Connection with root server {}", root_server);
-            sv_stream.write("Hello world!\n".as_bytes()).await;
+            let _ = sv_stream.write("Hello world!\n".as_bytes()).await;
             sv_stream
         }
         Err(e) => {
