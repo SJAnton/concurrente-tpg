@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use crate::services::{company::argparse::Action, hub::entities::Id};
+
 /// Registro de una venta individual generada por un surtidor.
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
 pub struct SaleRecord {
@@ -45,8 +47,18 @@ pub enum Message {
         total: Option<f32>,
         currency: Option<String>,
     },
-    FillSuccess,
-    FillError {
+    FillResponseSuccess,
+    FillResponseError {
+        reason: String,
+    },
+    CompanyRequest {
+        company_id: Option<Id>,
+        action: Action,
+    },
+    CompanyResponseSuccess {
+        data: String,
+    },
+    CompanyResponseError {
         reason: String,
     },
     SaleRecord(SaleRecord),

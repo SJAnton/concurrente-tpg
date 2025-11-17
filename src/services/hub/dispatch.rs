@@ -1,18 +1,17 @@
-use std::sync::Arc;
-
 use crate::services::{
     common::messages::Message,
+    company::argparse::Action,
     hub::{
-        entities::{CompanyMap, Hub, IdCounter},
+        entities::SharedHub,
         process::{
             get_card_balance, get_cards, get_total_balance, register, request_new_card,
             set_account_limit, set_card_limit,
         },
     },
 };
-use tokio::{io::AsyncWriteExt, net::tcp::WriteHalf, sync::Mutex};
+use tokio::{io::AsyncWriteExt, net::tcp::WriteHalf};
 
-pub async fn process_message(message: &Message, writer: &mut WriteHalf<'_>, hub: Arc<Mutex<Hub>>) {
+pub async fn process_message(message: &Message, writer: &mut WriteHalf<'_>, hub: SharedHub) {
     println!("INFO: processing Message {:?}", message);
     match message {
         Message::FillProcessed { card_id, total, .. } => {
@@ -20,11 +19,11 @@ pub async fn process_message(message: &Message, writer: &mut WriteHalf<'_>, hub:
                 let response_msg = match hub.lock().await.process_fill(*card_id, *total) {
                     Ok(_) => {
                         println!("DEBUG: Ok processing");
-                        Message::FillSuccess
+                        Message::FillResponseSuccess
                     }
                     Err(reason) => {
                         println!("ERROR: processing {}", reason);
-                        Message::FillError { reason }
+                        Message::FillResponseError { reason }
                     }
                 };
                 if let Ok(message_string) = serde_json::to_string(&response_msg) {
@@ -37,113 +36,88 @@ pub async fn process_message(message: &Message, writer: &mut WriteHalf<'_>, hub:
                 println!("ERROR: missing total {:?}", message);
             }
         }
+        Message::CompanyRequest { action, .. } => {
+            let response = process_company_action(hub.clone(), action).await;
+            // TODO: Send with frame
+            let _ = writer.write(format!("{:?}\n", response).as_bytes()).await;
+        }
         _ => {
             println!("WARN: Unhandled message")
         }
     }
 }
-pub async fn process_company_action(
-    actions: &[&str],
-    writer: &mut WriteHalf<'_>,
-    companies: CompanyMap,
-    next_acc_id: IdCounter,
-    next_card_id: IdCounter,
-) {
-    let action = actions[2];
-    let acc_id = str::parse::<u32>(actions[1]).expect("Could not convert ID to integer.");
 
-    match action {
-        "Register" => register(actions[3], writer, companies, next_acc_id).await,
-        "RequestNewCard" => {
-            request_new_card(actions[3], writer, companies, next_card_id, acc_id).await
+pub async fn process_company_action(hub: SharedHub, action: &Action) -> Message {
+    let message = match action {
+        Action::Register(name) => register(hub, name).await,
+        Action::RequestNewCard {
+            company_id,
+            driver_id,
+        } => request_new_card(hub, *company_id, *driver_id).await,
+        Action::GetCardBalance {
+            company_id,
+            card_id,
+        } => get_card_balance(hub, *company_id, *card_id).await,
+        Action::SetAccountLimit { company_id, limit } => {
+            set_account_limit(hub, *company_id, *limit).await
         }
-        "GetCardBalance" => get_card_balance(actions[3], writer, companies, acc_id).await,
-        "SetAccountLimit" => set_account_limit(actions[3], writer, companies, acc_id).await,
-        "GetCards" => get_cards(writer, companies, acc_id).await,
-        "GetTotalBalance" => get_total_balance(writer, companies, acc_id).await,
-        "SetCardLimit" => set_card_limit(actions[3], actions[4], writer, companies, acc_id).await,
-        _ => eprintln!("[ERROR] Unknown action: {}", action),
+        Action::GetCards { company_id } => get_cards(hub, *company_id).await,
+        Action::GetTotalBalance { company_id } => get_total_balance(hub, *company_id).await,
+        Action::SetCardLimit {
+            company_id,
+            card_id,
+            limit,
+        } => set_card_limit(hub, *company_id, *card_id, *limit).await,
+    };
+
+    match message {
+        Ok(msg) => msg,
+        Err(reason) => Message::CompanyResponseError { reason },
     }
 }
 
 #[cfg(test)]
 mod tests {
+
+    use crate::services::hub::entities::Hub;
+
     use super::*;
-    use std::{
-        collections::HashMap,
-        net::TcpListener as StdTcpListener,
-        sync::{Arc, atomic::AtomicU32},
-    };
-    use tokio::{net::TcpStream, sync::Mutex};
+    use std::sync::Arc;
+    use tokio::sync::Mutex;
 
-    fn setup_test_environment() -> (CompanyMap, IdCounter, IdCounter) {
-        let companies: CompanyMap = Arc::new(Mutex::new(HashMap::new()));
-        let next_acc_id: IdCounter = Arc::new(AtomicU32::new(1));
-        let next_card_id: IdCounter = Arc::new(AtomicU32::new(1));
-        (companies, next_acc_id, next_card_id)
-    }
-
-    // Helper to create a TcpStream for testing
-    async fn create_test_stream() -> TcpStream {
-        let listener = StdTcpListener::bind("127.0.0.1:0").unwrap();
-        let addr = listener.local_addr().unwrap();
-        let _client = TcpStream::connect(addr).await.unwrap();
-        let (server, _) = listener.accept().unwrap();
-        TcpStream::from_std(server).unwrap()
+    fn setup_test_environment() -> SharedHub {
+        Arc::new(Mutex::new(Hub::new()))
     }
 
     #[tokio::test]
     async fn test_process_action_register() {
-        let (companies, next_acc_id, next_card_id) = setup_test_environment();
-        let mut stream = create_test_stream().await;
-        let (_, mut writer) = stream.split();
+        let hub = setup_test_environment();
 
-        let actions = vec!["Company", "0", "Register", "NewCompany"];
-        process_company_action(
-            &actions,
-            &mut writer,
-            companies.clone(),
-            next_acc_id.clone(),
-            next_card_id.clone(),
-        )
-        .await;
+        let action = Action::Register("NewCompany".to_string());
+        let _ = process_company_action(hub.clone(), &action).await;
 
-        let company_data = companies.lock().await;
+        let company_data = hub.lock().await.companies.clone();
+        println!("----------------{:?}", company_data);
         assert!(company_data.contains_key(&1));
         assert_eq!(company_data.get(&1).unwrap().name, "NewCompany");
     }
 
     #[tokio::test]
     async fn test_process_action_request_new_card() {
-        let (companies, next_acc_id, next_card_id) = setup_test_environment();
-        let mut stream1 = create_test_stream().await;
-        let mut stream2 = create_test_stream().await;
-        let (_, mut writer1) = stream1.split();
-        let (_, mut writer2) = stream2.split();
+        let hub = setup_test_environment();
 
         // Register first
-        let actions1 = vec!["Company", "0", "Register", "NewCompany"];
-        process_company_action(
-            &actions1,
-            &mut writer1,
-            companies.clone(),
-            next_acc_id.clone(),
-            next_card_id.clone(),
-        )
-        .await;
+        let action = Action::Register("NewCompany".to_string());
+        let _ = process_company_action(hub.clone(), &action).await;
 
         // Then request card
-        let actions2 = vec!["Company", "1", "RequestNewCard", "123"];
-        process_company_action(
-            &actions2,
-            &mut writer2,
-            companies.clone(),
-            next_acc_id.clone(),
-            next_card_id.clone(),
-        )
-        .await;
+        let action = Action::RequestNewCard {
+            company_id: 1,
+            driver_id: 123,
+        };
+        let _ = process_company_action(hub.clone(), &action).await;
 
-        let company_data = companies.lock().await;
+        let company_data = hub.lock().await.companies.clone();
         let company = company_data.get(&1).unwrap();
         assert_eq!(company.cards.len(), 1);
         let card = company.cards.values().next().unwrap();
@@ -152,133 +126,74 @@ mod tests {
 
     #[tokio::test]
     async fn test_process_action_get_card_balance() {
-        let (companies, next_acc_id, next_card_id) = setup_test_environment();
-        let mut stream1 = create_test_stream().await;
-        let mut stream2 = create_test_stream().await;
-        let (_, mut writer1) = stream1.split();
-        let (_, mut writer2) = stream2.split();
-        let mut stream3 = create_test_stream().await;
-        let (_, mut writer3) = stream3.split();
+        let hub = setup_test_environment();
 
-        // Register and create card
-        let actions1 = vec!["Company", "0", "Register", "NewCompany"];
-        process_company_action(
-            &actions1,
-            &mut writer1,
-            companies.clone(),
-            next_acc_id.clone(),
-            next_card_id.clone(),
-        )
-        .await;
+        // Register first
+        let action = Action::Register("NewCompany".to_string());
+        let _ = process_company_action(hub.clone(), &action).await;
 
-        let actions2 = vec!["Company", "1", "RequestNewCard", "123"];
-        process_company_action(
-            &actions2,
-            &mut writer2,
-            companies.clone(),
-            next_acc_id.clone(),
-            next_card_id.clone(),
-        )
-        .await;
+        let action = Action::RequestNewCard {
+            company_id: 1,
+            driver_id: 123,
+        };
+        let _ = process_company_action(hub.clone(), &action).await;
 
         // Get card balance
         let card_id = {
-            let company_data = companies.lock().await;
+            let company_data = hub.lock().await.companies.clone();
             let company = company_data.get(&1).unwrap();
             *company.cards.keys().next().unwrap()
         };
 
-        let card_id_str = card_id.to_string();
-        let actions3 = vec!["Company", "1", "GetCardBalance", &card_id_str];
-        process_company_action(
-            &actions3,
-            &mut writer3,
-            companies.clone(),
-            next_acc_id.clone(),
-            next_card_id.clone(),
-        )
-        .await;
+        let action = Action::GetCardBalance {
+            company_id: 1,
+            card_id,
+        };
+        let _ = process_company_action(hub.clone(), &action).await;
 
         // Verify card exists
-        let company_data = companies.lock().await;
+        let company_data = hub.lock().await.companies.clone();
         let company = company_data.get(&1).unwrap();
         assert!(company.cards.contains_key(&card_id));
     }
 
     #[tokio::test]
     async fn test_process_action_set_account_limit() {
-        let (companies, next_acc_id, next_card_id) = setup_test_environment();
-        let mut stream1 = create_test_stream().await;
-        let mut stream2 = create_test_stream().await;
-        let (_, mut writer1) = stream1.split();
-        let (_, mut writer2) = stream2.split();
+        let hub = setup_test_environment();
 
-        let actions1 = vec!["Company", "0", "Register", "NewCompany"];
-        process_company_action(
-            &actions1,
-            &mut writer1,
-            companies.clone(),
-            next_acc_id.clone(),
-            next_card_id.clone(),
-        )
-        .await;
+        // Register first
+        let action = Action::Register("NewCompany".to_string());
+        let _ = process_company_action(hub.clone(), &action).await;
 
-        let actions2 = vec!["Company", "1", "SetAccountLimit", "5000"];
-        process_company_action(
-            &actions2,
-            &mut writer2,
-            companies.clone(),
-            next_acc_id.clone(),
-            next_card_id.clone(),
-        )
-        .await;
+        let action = Action::SetAccountLimit {
+            company_id: 1,
+            limit: 5000.0,
+        };
+        let _ = process_company_action(hub.clone(), &action).await;
 
-        let company_data = companies.lock().await;
+        let company_data = hub.lock().await.companies.clone();
         assert_eq!(company_data.get(&1).unwrap().limit, 5000.0);
     }
 
     #[tokio::test]
     async fn test_process_action_get_total_balance() {
-        let (companies, next_acc_id, next_card_id) = setup_test_environment();
-        let mut stream1 = create_test_stream().await;
-        let mut stream2 = create_test_stream().await;
-        let (_, mut writer1) = stream1.split();
-        let (_, mut writer2) = stream2.split();
-        let mut stream3 = create_test_stream().await;
-        let (_, mut writer3) = stream3.split();
+        let hub = setup_test_environment();
 
-        let actions1 = vec!["Company", "0", "Register", "NewCompany"];
-        process_company_action(
-            &actions1,
-            &mut writer1,
-            companies.clone(),
-            next_acc_id.clone(),
-            next_card_id.clone(),
-        )
-        .await;
+        // Register first
+        let action = Action::Register("NewCompany".to_string());
+        let _ = process_company_action(hub.clone(), &action).await;
 
-        let actions2 = vec!["Company", "1", "RequestNewCard", "123"];
-        process_company_action(
-            &actions2,
-            &mut writer2,
-            companies.clone(),
-            next_acc_id.clone(),
-            next_card_id.clone(),
-        )
-        .await;
+        let action = Action::RequestNewCard {
+            company_id: 1,
+            driver_id: 123,
+        };
+        let _ = process_company_action(hub.clone(), &action).await;
 
-        let actions3 = vec!["Company", "1", "GetTotalBalance"];
-        process_company_action(
-            &actions3,
-            &mut writer3,
-            companies.clone(),
-            next_acc_id.clone(),
-            next_card_id.clone(),
-        )
-        .await;
+        let action = Action::GetTotalBalance { company_id: 1 };
+        let _ = process_company_action(hub.clone(), &action).await;
 
         // Verify the card exists and balance is 0
-        let company_data = companies.lock().await;
+        let company_data = hub.lock().await.companies.clone();
         let company = company_data.get(&1).unwrap();
         let total: f32 = company.cards.values().map(|c| c.balance).sum();
         assert_eq!(total, 0.0);

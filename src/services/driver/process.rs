@@ -36,7 +36,7 @@ fn show_response(msg: &Message) -> Result<(), Box<dyn Error>> {
                 total.ok_or("Missing total")?,
             );
         }
-        Message::FillError { reason } => {
+        Message::FillResponseError { reason } => {
             println!("ERROR: FillUp operation failed: {}", reason);
         }
         _ => println!(
