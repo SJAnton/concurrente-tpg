@@ -78,6 +78,8 @@ y las ejecuta de manera secuencial, asegurando la exclusión mutua distribuida.
 
 Este diagrama muestra las conexiones para este ejemplo concreto.
 
+![ejemplo de topología](images/ejemplo-topología.png)
+
 ## Actores
 
 ### `hub`
@@ -241,8 +243,6 @@ struct Driver {
   - Actuará meramente como cliente.
   - En caso de no poder comunicarse con el dispenser, se asumirá que está fuera
   de servicio.
-
-![ejemplo de topología](images/ejemplo-topología.png)
 
 ### `hub`
 
