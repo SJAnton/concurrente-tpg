@@ -18,7 +18,7 @@ pub async fn process(cli: &Cli) -> Result<(), String> {
     frame.send(&message).await?;
     match frame.receive().await? {
         Message::CompanyResponseSuccess { data } => {
-            println!("[OK] {}", data);
+            println!("{}", data);
         }
         Message::CompanyResponseError { reason } => {
             println!("Operation failed! {}", reason);

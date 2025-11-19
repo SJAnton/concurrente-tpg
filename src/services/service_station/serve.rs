@@ -36,7 +36,11 @@ pub async fn serve_client(
                 if process_fill(&wal_guard, response.clone(), q.clone(), pool).await {
                     println!("DEBUG: Could forward to hub");
                     match pool.receive_message().await {
-                        Ok(msg) => {
+                        Ok(hub_msg) => {
+                            let msg: Message = match hub_msg {
+                                Message::FillResponseSuccess => response,
+                                _ => hub_msg,
+                            };
                             message_framed.send(&msg).await.unwrap_or_else(|e| {
                                 println!("ERROR: failed to send hub response: {}", e);
                             });

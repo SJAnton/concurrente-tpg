@@ -10,12 +10,12 @@ use tp2::services::{
 async fn main() -> Result<(), Box<dyn Error>> {
     let cli = parse_args()?;
     println!("Starting service...");
-    println!("Server running on port {}", cli.port);
     println!("Using {} as station server", cli.station_server);
 
     let station_server = cli.station_server.clone();
     let addr = format!("0.0.0.0:{}", cli.port);
     let listener = TcpListener::bind(&addr).await?;
+    println!("Server running on port {}", cli.port);
     loop {
         let (socket, _) = listener.accept().await?;
         let server = station_server.clone();

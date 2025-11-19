@@ -39,13 +39,12 @@ impl Hub {
     }
 
     pub fn register_card(&mut self, company_id: Id, driver_id: Id) -> Result<Id, String> {
-        let card_id = self.next_card_id;
-
-        self.next_card_id += 1;
         let company = self
             .companies
             .get_mut(&company_id)
             .ok_or("Company Id not registered")?;
+        let card_id = self.next_card_id;
+        self.next_card_id += 1;
         self.card_company_mapping.insert(card_id, company_id);
         company.add_card(card_id, driver_id);
         Ok(card_id)

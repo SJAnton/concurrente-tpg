@@ -102,7 +102,7 @@ pub fn parse_args() -> Result<Cli, Box<dyn Error>> {
 
     while let Some(arg) = args.next() {
         match arg.as_str() {
-            "--server" => {
+            "--hub-server" => {
                 server = args.next();
             }
             "--company-id" => {
@@ -121,7 +121,7 @@ pub fn parse_args() -> Result<Cli, Box<dyn Error>> {
         }
     }
     Ok(Cli {
-        server: server.ok_or("Missing --dispenser-server")?.to_string(),
+        server: server.ok_or("Missing --hub-server")?.to_string(),
         company_id,
         action: action.ok_or("Missing --action")?,
     })

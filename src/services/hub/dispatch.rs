@@ -37,9 +37,14 @@ pub async fn process_message(message: &Message, writer: &mut WriteHalf<'_>, hub:
             }
         }
         Message::CompanyRequest { action, .. } => {
-            let response = process_company_action(hub.clone(), action).await;
+            let response_msg = process_company_action(hub.clone(), action).await;
             // TODO: Send with frame
-            let _ = writer.write(format!("{:?}\n", response).as_bytes()).await;
+            match serde_json::to_string(&response_msg) {
+                Ok(message_string) => {
+                    let _ = writer.write(format!("{}\n", message_string).as_bytes()).await;
+                }
+                Err(e) => println!("Error: Could not serialize response {e}"),
+            }
         }
         _ => {
             println!("WARN: Unhandled message")

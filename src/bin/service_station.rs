@@ -13,8 +13,7 @@ pub const WAL_PATH: &str = "service_station_wal.jsonl";
 async fn main() -> Result<(), Box<dyn Error>> {
     let cli = parse_args()?;
     let hubs_list: Vec<String> = cli.hubs.split(',').map(|s| s.to_string()).collect();
-    println!("Starting service...");
-    println!("Connection received from service station \"{}\".", cli.name);
+    println!("Starting service station \"{}\"...", cli.name);
 
     let pool = TcpStreamPool::new(hubs_list.clone());
     let wal = Wal::new(format!("{}-{}", cli.name.to_lowercase(), WAL_PATH));
