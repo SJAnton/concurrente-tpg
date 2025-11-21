@@ -8,11 +8,28 @@ use tp2::services::hub::serve::handle_connection;
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
     let cli = tp2::services::hub::argparse::parse_args()?;
+    let ip = format!("0.0.0.0:{}", cli.port);
     println!("Starting hub {} on port {}", cli.name, cli.port);
-    let listener = TcpListener::bind(format!("0.0.0.0:{}", cli.port)).await?;
-    println!("Server running on port {}", cli.port);
+    let hub = Arc::new(Mutex::new(Hub::new(cli.id, ip.clone(), cli.hubs.clone())));
 
-    let hub = Arc::new(Mutex::new(Hub::new()));
+    {
+        hub.lock().await.get_leader().await;
+    }
+
+    {
+        let hub_clone = hub.clone();
+        tokio::spawn(async move {
+            loop {
+                {
+                    hub_clone.lock().await.ping_leader().await;
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+            }
+        });
+    }
+
+    let listener = TcpListener::bind(ip.clone()).await?;
+    println!("Server running on port {}", cli.port);
     loop {
         match listener.accept().await {
             Ok((socket, peer_addr)) => {

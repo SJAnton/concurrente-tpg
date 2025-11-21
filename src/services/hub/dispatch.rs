@@ -41,7 +41,9 @@ pub async fn process_message(message: &Message, writer: &mut WriteHalf<'_>, hub:
             // TODO: Send with frame
             match serde_json::to_string(&response_msg) {
                 Ok(message_string) => {
-                    let _ = writer.write(format!("{}\n", message_string).as_bytes()).await;
+                    let _ = writer
+                        .write(format!("{}\n", message_string).as_bytes())
+                        .await;
                 }
                 Err(e) => println!("Error: Could not serialize response {e}"),
             }
@@ -91,7 +93,7 @@ mod tests {
     use tokio::sync::Mutex;
 
     fn setup_test_environment() -> SharedHub {
-        Arc::new(Mutex::new(Hub::new()))
+        Arc::new(Mutex::new(Hub::default()))
     }
 
     #[tokio::test]

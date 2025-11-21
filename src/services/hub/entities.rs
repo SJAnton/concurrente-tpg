@@ -1,9 +1,31 @@
 use std::{collections::HashMap, sync::Arc};
-
 use tokio::sync::Mutex;
+
+use crate::services::hub::serve::{is_leader_alive, send_to_successor};
 
 pub type Id = u32;
 pub type SharedHub = Arc<Mutex<Hub>>;
+
+#[derive(serde::Serialize, serde::Deserialize, Debug)]
+pub enum RingMessage {
+    Election {
+        sender_id: u64,
+        highest_id: u64,
+        highest_id_addr: String,
+    },
+    Coordinator {
+        sender_id: u64,
+        leader_id: u64,
+        leader_addr: String,
+    },
+    RequestLeader {
+        requester_addr: String,
+    },
+    RequestLeaderResponse {
+        leader_addr: Option<String>,
+    },
+    Ping,
+}
 
 #[derive(Debug)]
 pub struct Hub {
@@ -11,22 +33,36 @@ pub struct Hub {
     next_acc_id: Id,
     next_card_id: Id,
     card_company_mapping: HashMap<Id, Id>,
+
+    id: u64,
+    addr: String,
+    hubs: Vec<String>,
+    in_election: bool,
+    leader_addr: Option<String>,
+    pub is_leader: bool,
 }
 
 impl Default for Hub {
     fn default() -> Self {
-        Self::new()
+        Self::new(1, "0.0.0.1:8080".to_string(), Vec::new())
     }
 }
 
 impl Hub {
-    pub fn new() -> Self {
+    pub fn new(id: u64, addr: String, hubs: Vec<String>) -> Self {
         Self {
             // TODO: These should be read from file if previous cards exist
             companies: HashMap::new(),
             card_company_mapping: HashMap::new(),
             next_acc_id: 1,
             next_card_id: 1,
+
+            id: id,
+            addr: addr,
+            hubs: hubs,
+            in_election: false,
+            leader_addr: None,
+            is_leader: false,
         }
     }
 
@@ -93,6 +129,7 @@ impl Hub {
             .ok_or("Company does not exist")?
             .balance)
     }
+
     pub fn set_card_limit(
         &mut self,
         company_id: Id,
@@ -109,6 +146,139 @@ impl Hub {
             .ok_or("Card does not exist for this company")?;
         card.limit = limit;
         Ok(())
+    }
+
+    pub async fn get_leader(&mut self) {
+        println!("Sending message to successor to get the leader's IP address...");
+        let found_successor = send_to_successor(
+            &self.hubs,
+            RingMessage::RequestLeader {
+                requester_addr: self.addr.clone(),
+            },
+        )
+        .await;
+        if found_successor {
+            return;
+        }
+        println!("WARN: Leader not found in hub ring");
+        self.start_leader_election().await;
+    }
+
+    async fn start_leader_election(&mut self) {
+        if self.in_election {
+            return;
+        }
+        self.in_election = true;
+        println!("Starting leader election process...");
+        let found_successor = send_to_successor(
+            &self.hubs,
+            RingMessage::Election {
+                sender_id: self.id,
+                highest_id: self.id,
+                highest_id_addr: self.addr.clone(),
+            },
+        )
+        .await;
+        if found_successor {
+            return;
+        }
+        self.is_leader = true;
+        self.leader_addr = Some(self.addr.clone());
+        self.in_election = false;
+        println!("New leader ID: {}", self.id);
+    }
+
+    pub async fn handle_leader_election(&mut self, msg: RingMessage) {
+        match msg {
+            RingMessage::Election {
+                sender_id,
+                mut highest_id,
+                mut highest_id_addr,
+            } => {
+                if self.id == sender_id {
+                    send_to_successor(
+                        &self.hubs,
+                        RingMessage::Coordinator {
+                            sender_id: self.id,
+                            leader_id: highest_id,
+                            leader_addr: highest_id_addr,
+                        },
+                    )
+                    .await;
+                    return;
+                } else if self.id > highest_id {
+                    highest_id = self.id;
+                    highest_id_addr = self.addr.clone();
+                }
+                send_to_successor(
+                    &self.hubs,
+                    RingMessage::Election {
+                        sender_id,
+                        highest_id,
+                        highest_id_addr,
+                    },
+                )
+                .await;
+            }
+            RingMessage::Coordinator {
+                sender_id,
+                leader_id,
+                leader_addr,
+            } => {
+                self.leader_addr = Some(leader_addr.clone());
+                self.is_leader = self.id == leader_id;
+                self.in_election = false;
+                println!("New leader ID: {}", leader_id);
+                if self.id == sender_id {
+                    return;
+                }
+                send_to_successor(
+                    &self.hubs,
+                    RingMessage::Coordinator {
+                        sender_id,
+                        leader_id,
+                        leader_addr,
+                    },
+                )
+                .await;
+            }
+            RingMessage::RequestLeader { requester_addr } => {
+                send_to_successor(
+                    &vec![requester_addr],
+                    RingMessage::RequestLeaderResponse {
+                        leader_addr: self.leader_addr.clone(),
+                    },
+                )
+                .await;
+            }
+            RingMessage::RequestLeaderResponse { leader_addr } => {
+                if let Some(addr) = leader_addr.clone() {
+                    println!("Found leader at address {}", addr);
+                    self.leader_addr = Some(addr);
+                } else {
+                    println!("No leader known by successor node");
+                    self.start_leader_election().await;
+                }
+            }
+            _ => return,
+        }
+    }
+
+    pub async fn ping_leader(&mut self) {
+        let leader_addr = match &self.leader_addr {
+            Some(addr) => addr.clone(),
+            None => return,
+        };
+        if self.in_election || self.is_leader {
+            return;
+        }
+        println!("Checking if leader is active...");
+        if !is_leader_alive(leader_addr.clone()).await {
+            println!("Leader at {} is down, starting election...", leader_addr);
+            self.start_leader_election().await;
+            return;
+        }
+        println!("Leader at {} is active", leader_addr);
     }
 }
 

@@ -89,7 +89,7 @@ mod tests {
     use tokio::sync::Mutex;
 
     fn setup_test_environment() -> SharedHub {
-        Arc::new(Mutex::new(Hub::new()))
+        Arc::new(Mutex::new(Hub::default()))
     }
 
     #[tokio::test]
