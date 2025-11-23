@@ -1,13 +1,14 @@
 use std::sync::Arc;
 use tokio::sync::Mutex as AsyncMutex;
 
-use crate::services::common::{
-    logger::Logger, messages::Message, tcpstream_pool::TcpStreamPool, wal::Wal,
+use crate::services::{
+    common::{logger::Logger, tcpstream_pool::TcpStreamPool, wal::Wal},
+    service_station::wal::SharedMessageQueue,
 };
 
 pub async fn retry_loop(
     wal: Arc<Wal>,
-    q: Arc<AsyncMutex<Vec<Message>>>,
+    q: SharedMessageQueue,
     pool: Arc<AsyncMutex<TcpStreamPool>>,
 ) {
     loop {
@@ -31,8 +32,4 @@ pub async fn retry_loop(
         }
         tokio::time::sleep(std::time::Duration::from_secs(5)).await;
     }
-}
-
-pub async fn forward_to_hub(pool: &mut TcpStreamPool, msg: &Message) -> bool {
-    pool.send_message(msg).await.is_ok()
 }

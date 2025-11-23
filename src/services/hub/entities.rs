@@ -297,7 +297,6 @@ pub struct Card {
 
 #[derive(Debug, Clone)]
 pub struct Company {
-    #[allow(dead_code)]
     pub name: String,
     pub company_id: Id,
     pub cards: HashMap<Id, Card>,

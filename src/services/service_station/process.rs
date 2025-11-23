@@ -1,15 +1,13 @@
-use std::sync::Arc;
-use tokio::sync::Mutex as AsyncMutex;
-
 use crate::services::{
     common::{logger::Logger, messages::Message, tcpstream_pool::TcpStreamPool, wal::Wal},
-    service_station::forwarder::forward_to_hub,
+    service_station::wal::SharedMessageQueue,
 };
 
-pub async fn process_fill(
+/// Returns true if the message was successfully forwarded to the hub
+pub async fn forward_to_hub(
     wal: &Wal,
     msg: Message,
-    q: Arc<AsyncMutex<Vec<Message>>>,
+    q: SharedMessageQueue,
     pool: &mut TcpStreamPool,
 ) -> bool {
     if let Err(e) = wal.append(&msg).await {
@@ -25,7 +23,8 @@ pub async fn process_fill(
         }
     }
 
-    if forward_to_hub(pool, &msg).await {
+    if pool.send_message(&msg).await.is_ok() {
+        Logger::debug("Forwarded to hub");
         let mut guard = q.lock().await;
         if let Some(pos) = guard.iter().position(|m| m == &msg) {
             guard.remove(pos);

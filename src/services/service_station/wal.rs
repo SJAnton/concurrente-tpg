@@ -8,11 +8,13 @@ use tokio::sync::Mutex as AsyncMutex;
 
 pub const WAL_PATH: &str = "service_station_wal.jsonl";
 
+pub type SharedMessageQueue = Arc<AsyncMutex<Vec<Message>>>;
+
 pub async fn start_wal_loader(
     wal: &Wal,
     pool: TcpStreamPool,
-) -> Result<Arc<AsyncMutex<Vec<Message>>>, Box<dyn Error>> {
-    let queue: Arc<AsyncMutex<Vec<Message>>> = Arc::new(AsyncMutex::new(wal.load().await?));
+) -> Result<SharedMessageQueue, Box<dyn Error>> {
+    let queue: SharedMessageQueue = Arc::new(AsyncMutex::new(wal.load().await?));
     let q = queue.clone();
     let arc_wal = Arc::new(wal.clone());
     let arc_pool = Arc::new(AsyncMutex::new(pool));
