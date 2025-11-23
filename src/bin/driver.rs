@@ -1,4 +1,4 @@
-use tp2::services::driver::process::process_fillup;
+use tp2::services::{common::logger::Logger, driver::process::process_fillup};
 
 use std::error::Error;
 use tp2::services::driver::argparse::parse_args;
@@ -11,7 +11,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         "FillUp" => {
             process_fillup(&cli).await?;
         }
-        _ => eprintln!("Unsupported action: {}", cli.action),
+        _ => Logger::error(format!("Unsupported action: {}", cli.action).as_str()),
     }
     Ok(())
 }

@@ -2,7 +2,8 @@ use tokio::{net::TcpStream, sync::Mutex as AsyncMutex};
 
 use crate::services::{
     common::{
-        message_frame::MessageFramed, messages::Message, tcpstream_pool::TcpStreamPool, wal::Wal,
+        logger::Logger, message_frame::MessageFramed, messages::Message,
+        tcpstream_pool::TcpStreamPool, wal::Wal,
     },
     service_station::process::process_fill,
 };
@@ -34,7 +35,7 @@ pub async fn serve_client(
                     currency: currency.clone(),
                 };
                 if process_fill(&wal_guard, response.clone(), q.clone(), pool).await {
-                    println!("DEBUG: Could forward to hub");
+                    Logger::warn("Could forward to hub");
                     match pool.receive_message().await {
                         Ok(hub_msg) => {
                             let msg: Message = match hub_msg {
@@ -42,23 +43,23 @@ pub async fn serve_client(
                                 _ => hub_msg,
                             };
                             message_framed.send(&msg).await.unwrap_or_else(|e| {
-                                println!("ERROR: failed to send hub response: {}", e);
+                                Logger::error(
+                                    format!("failed to send hub response: {}", e).as_str(),
+                                );
                             });
                             continue;
                         }
-                        Err(e) => {
-                            println!("WARN: Unknown message {}", e)
-                        }
+                        Err(e) => Logger::warn(format!("Unknown message {}", e).as_str()),
                     }
                 }
                 // Offline response
-                println!("WARN: Could not forward to hub");
+                Logger::warn("Could not forward to hub");
                 message_framed.send(&response).await.unwrap_or_else(|e| {
-                    println!("ERROR: failed to send fill response: {}", e);
+                    Logger::error(format!("failed to send fill response: {}", e).as_str());
                 });
             }
             _ => {
-                println!("WARN: Unknown operation {:?}", msg);
+                Logger::warn(format!("Unknown operation {:?}", msg).as_str());
             }
         }
     }

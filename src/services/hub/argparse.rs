@@ -1,3 +1,5 @@
+use crate::services::common::logger::Logger;
+
 pub struct Cli {
     pub id: u64,
     pub port: u16,
@@ -41,7 +43,7 @@ pub fn parse_args() -> Result<Cli, Box<dyn std::error::Error>> {
     let port = port.ok_or("Missing --port argument")?;
     let name = name.ok_or("Missing --station-server argument")?;
     if hubs.is_empty() {
-        println!("WARN: Working on single node hub");
+        Logger::warn("Working on single node hub");
     }
     Ok(Cli {
         id,

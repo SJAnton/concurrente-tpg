@@ -1,5 +1,6 @@
 use tokio::fs;
 
+use crate::services::common::logger::Logger;
 use crate::services::common::messages::Message;
 use std::error::Error;
 use std::path::PathBuf;
@@ -45,7 +46,7 @@ impl Wal {
                     }
                     match serde_json::from_str::<Message>(line) {
                         Ok(m) => out.push(m),
-                        Err(e) => println!("WARN: bad wal line: {} -> {}", line, e),
+                        Err(e) => Logger::warn(format!("bad wal line: {} -> {}", line, e).as_str()),
                     }
                 }
                 Ok(out)

@@ -1,3 +1,4 @@
+use crate::services::common::logger::Logger;
 use crate::services::common::message_frame::MessageFramed;
 use crate::services::common::messages::Message;
 use crate::services::company::argparse::Cli;
@@ -18,13 +19,13 @@ pub async fn process(cli: &Cli) -> Result<(), String> {
     frame.send(&message).await?;
     match frame.receive().await? {
         Message::CompanyResponseSuccess { data } => {
-            println!("{}", data);
+            Logger::info(data.as_str());
         }
         Message::CompanyResponseError { reason } => {
-            println!("Operation failed! {}", reason);
+            Logger::error(format!("Operation failed! {}", reason).as_str());
         }
         m => {
-            println!("WARN: unhandled message {:?}", m);
+            Logger::warn(format!("unhandled message {:?}", m).as_str());
         }
     }
     Ok(())

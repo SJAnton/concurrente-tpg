@@ -1,6 +1,6 @@
 use tokio::net::TcpStream;
 
-use crate::services::common::{message_frame::MessageFramed, messages::Message};
+use crate::services::common::{logger::Logger, message_frame::MessageFramed, messages::Message};
 
 pub struct TcpStreamPool {
     servers: Vec<String>,
@@ -10,7 +10,7 @@ pub struct TcpStreamPool {
 impl TcpStreamPool {
     pub fn new(servers: Vec<String>) -> Self {
         if servers.is_empty() {
-            eprintln!("WARN: TcpStreamPool created with empty servers list");
+            Logger::warn("TcpStreamPool created with empty servers list");
         }
         TcpStreamPool {
             message_framed: None,
@@ -34,7 +34,9 @@ impl TcpStreamPool {
                     return Ok(());
                 }
                 Err(e) => {
-                    println!("ERROR: failed to connect to server {}: {}", server, e);
+                    Logger::error(
+                        format!("failed to connect to server {}: {}", server, e).as_str(),
+                    );
                 }
             }
         }

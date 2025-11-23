@@ -1,5 +1,5 @@
 use super::argparse::Cli;
-use crate::services::common::{messages::Message, tcpstream_pool::TcpStreamPool};
+use crate::services::common::{logger::Logger, messages::Message, tcpstream_pool::TcpStreamPool};
 use std::error::Error;
 
 pub async fn process_fillup(cli: &Cli) -> Result<(), Box<dyn Error>> {
@@ -25,23 +25,25 @@ fn show_response(msg: &Message) -> Result<(), Box<dyn Error>> {
             total,
             currency,
         } => {
-            println!(
-                "INFO: Fill up operation succeeded with card {}.\n \
+            Logger::info(
+                format!(
+                    "Fill up operation succeeded with card {}.\n \
                 {}{} x {} l = {}{}\n",
-                card_id,
-                currency.clone().ok_or("Missing currency")?,
-                price.ok_or("Missing price")?,
-                amount.ok_or("Missing amount")?,
-                currency.clone().ok_or("Missing currency")?,
-                total.ok_or("Missing total")?,
+                    card_id,
+                    currency.clone().ok_or("Missing currency")?,
+                    price.ok_or("Missing price")?,
+                    amount.ok_or("Missing amount")?,
+                    currency.clone().ok_or("Missing currency")?,
+                    total.ok_or("Missing total")?,
+                )
+                .as_str(),
             );
         }
         Message::FillResponseError { reason } => {
-            println!("ERROR: FillUp operation failed: {}", reason);
+            Logger::error(format!("FillUp operation failed: {}", reason).as_str());
         }
-        _ => println!(
-            "WARN: Unknown response: {}",
-            serde_json::to_string_pretty(&msg)?
+        _ => Logger::warn(
+            format!("Unknown response: {}", serde_json::to_string_pretty(&msg)?).as_str(),
         ),
     }
     Ok(())

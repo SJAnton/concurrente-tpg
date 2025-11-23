@@ -1,5 +1,5 @@
 use crate::services::{
-    common::messages::Message,
+    common::{logger::Logger, messages::Message},
     company::argparse::Action,
     hub::{
         entities::SharedHub,
@@ -12,28 +12,28 @@ use crate::services::{
 use tokio::{io::AsyncWriteExt, net::tcp::WriteHalf};
 
 pub async fn process_message(message: &Message, writer: &mut WriteHalf<'_>, hub: SharedHub) {
-    println!("INFO: processing Message {:?}", message);
+    Logger::info(format!("processing Message {:?}", message).as_str());
     match message {
         Message::FillProcessed { card_id, total, .. } => {
             if let Some(total) = total {
                 let response_msg = match hub.lock().await.process_fill(*card_id, *total) {
                     Ok(_) => {
-                        println!("DEBUG: Ok processing");
+                        Logger::debug("Ok processing");
                         Message::FillResponseSuccess
                     }
                     Err(reason) => {
-                        println!("ERROR: processing {}", reason);
+                        Logger::error(format!("processing {}", reason).as_str());
                         Message::FillResponseError { reason }
                     }
                 };
                 if let Ok(message_string) = serde_json::to_string(&response_msg) {
-                    println!("About to send {}", message_string);
+                    Logger::debug(format!("About to send {}", message_string).as_str());
                     let _ = writer
                         .write(format!("{}\n", message_string).as_bytes())
                         .await;
                 }
             } else {
-                println!("ERROR: missing total {:?}", message);
+                Logger::error(format!("missing total {:?}", message).as_str());
             }
         }
         Message::CompanyRequest { action, .. } => {
@@ -45,12 +45,10 @@ pub async fn process_message(message: &Message, writer: &mut WriteHalf<'_>, hub:
                         .write(format!("{}\n", message_string).as_bytes())
                         .await;
                 }
-                Err(e) => println!("Error: Could not serialize response {e}"),
+                Err(e) => Logger::error(format!("Could not serialize response {}", e).as_str()),
             }
         }
-        _ => {
-            println!("WARN: Unhandled message")
-        }
+        _ => Logger::warn("Unhandled message"),
     }
 }
 
@@ -104,7 +102,6 @@ mod tests {
         let _ = process_company_action(hub.clone(), &action).await;
 
         let company_data = hub.lock().await.companies.clone();
-        println!("----------------{:?}", company_data);
         assert!(company_data.contains_key(&1));
         assert_eq!(company_data.get(&1).unwrap().name, "NewCompany");
     }

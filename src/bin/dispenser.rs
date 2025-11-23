@@ -2,20 +2,20 @@ use tokio::net::TcpListener;
 
 use std::error::Error;
 use tp2::services::{
-    common::tcpstream_pool::TcpStreamPool,
+    common::{logger::Logger, tcpstream_pool::TcpStreamPool},
     dispenser::{argparse::parse_args, serve::serve_client},
 };
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
     let cli = parse_args()?;
-    println!("Starting service...");
-    println!("Using {} as station server", cli.station_server);
+    Logger::info("Starting service...");
+    Logger::info(format!("Using {} as station server", cli.station_server).as_str());
 
     let station_server = cli.station_server.clone();
     let addr = format!("0.0.0.0:{}", cli.port);
     let listener = TcpListener::bind(&addr).await?;
-    println!("Server running on port {}", cli.port);
+    Logger::info(format!("Server running on port {}", cli.port).as_str());
     loop {
         let (socket, _) = listener.accept().await?;
         let server = station_server.clone();

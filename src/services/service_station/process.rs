@@ -2,7 +2,7 @@ use std::sync::Arc;
 use tokio::sync::Mutex as AsyncMutex;
 
 use crate::services::{
-    common::{messages::Message, tcpstream_pool::TcpStreamPool, wal::Wal},
+    common::{logger::Logger, messages::Message, tcpstream_pool::TcpStreamPool, wal::Wal},
     service_station::forwarder::forward_to_hub,
 };
 
@@ -13,7 +13,7 @@ pub async fn process_fill(
     pool: &mut TcpStreamPool,
 ) -> bool {
     if let Err(e) = wal.append(&msg).await {
-        println!("ERROR: failed to append wal: {}", e);
+        Logger::error(format!("failed to append wal: {}", e).as_str());
         return false;
     }
 
@@ -21,7 +21,7 @@ pub async fn process_fill(
         let mut guard = q.lock().await;
         guard.push(msg.clone());
         if let Err(e) = wal.rewrite(&guard).await {
-            println!("ERROR: failed to rewrite wal after push: {}", e);
+            Logger::error(format!("failed to rewrite wal after push: {}", e).as_str());
         }
     }
 
@@ -30,7 +30,7 @@ pub async fn process_fill(
         if let Some(pos) = guard.iter().position(|m| m == &msg) {
             guard.remove(pos);
             if let Err(e) = wal.rewrite(&guard).await {
-                println!("ERROR: failed to rewrite wal after remove: {}", e);
+                Logger::error(format!("failed to rewrite wal after remove: {}", e).as_str());
             }
         }
         return true;

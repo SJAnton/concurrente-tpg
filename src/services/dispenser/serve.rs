@@ -1,7 +1,7 @@
 use tokio::net::TcpStream;
 
 use crate::services::common::{
-    message_frame::MessageFramed, messages::Message, tcpstream_pool::TcpStreamPool,
+    logger::Logger, message_frame::MessageFramed, messages::Message, tcpstream_pool::TcpStreamPool,
 };
 
 const PRICE: f32 = 4.14;
@@ -19,13 +19,13 @@ pub async fn serve_client(service_station: &mut TcpStreamPool, driver: TcpStream
                 if let Ok(response) = process_fillup(card_id, liters, service_station).await
                     && let Ok(_) = frame.send(&response).await
                 {
-                    println!("INFO: Processed fill request");
+                    Logger::info("Processed fill request");
                 } else {
-                    println!("ERROR: Could not process fill request");
+                    Logger::error("Could not process fill request");
                 }
             }
             _ => {
-                println!("WARN: Unknown message {:?}", msg);
+                Logger::warn(format!("Unknown message {:?}", msg).as_str());
             }
         }
     }

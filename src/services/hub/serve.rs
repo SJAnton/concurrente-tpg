@@ -2,6 +2,7 @@ use std::net::SocketAddr;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
 
+use crate::services::common::logger::Logger;
 use crate::services::common::messages::Message;
 use crate::services::hub::dispatch::process_message;
 use crate::services::hub::entities::{RingMessage, SharedHub};
@@ -26,7 +27,7 @@ pub async fn send_to_successor(hubs: &Vec<String>, msg: RingMessage) -> bool {
             Ok(mut stream) => {
                 let string = serde_json::to_string(&msg).unwrap();
                 let _ = stream.write_all(format!("{}\n", string).as_bytes()).await;
-                println!("Message sent to {}", addr);
+                Logger::info(format!("Message sent to {}", addr).as_str());
                 found_successor = true;
                 break;
             }
@@ -44,7 +45,7 @@ pub async fn handle_connection(mut socket: TcpStream, peer_addr: SocketAddr, hub
         line.clear();
         match reader.read_line(&mut line).await {
             Ok(0) => {
-                println!("{} has disconnected.", peer_addr);
+                Logger::info(format!("{} has disconnected.", peer_addr).as_str());
                 return;
             }
             Ok(_) => {
@@ -58,11 +59,13 @@ pub async fn handle_connection(mut socket: TcpStream, peer_addr: SocketAddr, hub
                     });
                     return;
                 } else {
-                    println!("WARN: Unknown message from {} {}", peer_addr, line.trim());
+                    Logger::warn(
+                        format!("Unknown message from {} {}", peer_addr, line.trim()).as_str(),
+                    );
                 }
             }
             Err(e) => {
-                eprintln!("[ERROR] Failed to read from socket: {}", e);
+                Logger::error(format!("Failed to read from socket: {}", e).as_str());
                 return;
             }
         };
