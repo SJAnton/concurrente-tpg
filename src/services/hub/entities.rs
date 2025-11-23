@@ -112,7 +112,7 @@ impl Hub {
             .companies
             .get_mut(&company_id)
             .ok_or("Company does not exist")?;
-        company.limit = limit;
+        company.set_limit(limit);
         Ok(())
     }
 
@@ -147,7 +147,7 @@ impl Hub {
             .cards
             .get_mut(&card_id)
             .ok_or("Card does not exist for this company")?;
-        card.limit = limit;
+        card.set_limit(limit);
         Ok(())
     }
 
@@ -293,8 +293,7 @@ pub struct Card {
     card_id: Id,
     pub driver_id: Id,
     pub balance: f32,
-    // TODO: This should be an Option
-    pub limit: f32,
+    pub limit: Option<f32>,
 }
 
 #[derive(Debug, Clone)]
@@ -304,8 +303,7 @@ pub struct Company {
     pub company_id: Id,
     pub cards: HashMap<Id, Card>,
     pub balance: f32,
-    // TODO: This should be an Option
-    pub limit: f32,
+    pub limit: Option<f32>,
 }
 
 impl Company {
@@ -315,7 +313,7 @@ impl Company {
             name,
             cards: HashMap::new(),
             balance: 0.0,
-            limit: 0.0,
+            limit: None,
         }
     }
 
@@ -326,7 +324,7 @@ impl Company {
                 card_id,
                 driver_id,
                 balance: 0.0,
-                limit: 0.0,
+                limit: None,
             },
         );
     }
@@ -335,8 +333,15 @@ impl Company {
         self.cards.get(&card_id)
     }
 
+    pub fn set_limit(&mut self, limit: f32) {
+        self.limit = Some(limit);
+    }
+
     pub fn check_limit(&self, amount: f32) -> bool {
-        self.limit == 0.0 || self.limit - self.balance >= amount
+        match self.limit {
+            None => true,
+            Some(limit) => limit - self.balance >= amount,
+        }
     }
 
     pub fn register_fill(&mut self, card_id: &Id, amount: f32) -> Result<(), String> {
@@ -365,7 +370,14 @@ impl Card {
         Ok(())
     }
 
+    pub fn set_limit(&mut self, limit: f32) {
+        self.limit = Some(limit);
+    }
+
     pub fn check_limit(&self, amount: f32) -> bool {
-        self.limit == 0.0 || self.limit - self.balance >= amount
+        match self.limit {
+            None => true,
+            Some(limit) => limit - self.balance >= amount,
+        }
     }
 }

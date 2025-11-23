@@ -176,7 +176,7 @@ mod tests {
         let _ = process_company_action(hub.clone(), &action).await;
 
         let company_data = hub.lock().await.companies.clone();
-        assert_eq!(company_data.get(&1).unwrap().limit, 5000.0);
+        assert_eq!(company_data.get(&1).unwrap().limit, Some(5000.0));
     }
 
     #[tokio::test]

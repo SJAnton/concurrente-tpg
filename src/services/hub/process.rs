@@ -102,7 +102,7 @@ mod tests {
         assert!(company_data.contains_key(&1));
         assert_eq!(company_data.get(&1).unwrap().name, "TestCompany");
         assert_eq!(company_data.get(&1).unwrap().cards.len(), 0);
-        assert_eq!(company_data.get(&1).unwrap().limit, 0.0);
+        assert_eq!(company_data.get(&1).unwrap().limit, None);
     }
 
     #[tokio::test]
@@ -136,7 +136,7 @@ mod tests {
         let card = company.cards.values().next().unwrap();
         assert_eq!(card.driver_id, 123);
         assert_eq!(card.balance, 0.0);
-        assert_eq!(card.limit, 0.0);
+        assert_eq!(card.limit, None);
     }
 
     #[tokio::test]
@@ -223,7 +223,7 @@ mod tests {
         let _ = set_account_limit(hub.clone(), 1, 5000.0).await;
 
         let company_data = hub.lock().await.companies.clone();
-        assert_eq!(company_data.get(&1).unwrap().limit, 5000.0);
+        assert_eq!(company_data.get(&1).unwrap().limit, Some(5000.0));
     }
 
     #[tokio::test]
@@ -321,7 +321,7 @@ mod tests {
         let company_data = hub.clone().lock().await.companies.clone();
         let company = company_data.get(&1).unwrap();
         let card = company.cards.values().next().unwrap();
-        assert_eq!(card.limit, 1000.0);
+        assert_eq!(card.limit, Some(1000.0));
     }
 
     #[tokio::test]
