@@ -1,7 +1,7 @@
-use crate::services::common::logger::Logger;
+use crate::services::{common::logger::Logger, hub::entities::Id};
 
 pub struct Cli {
-    pub id: u64,
+    pub id: Id,
     pub port: u16,
     pub name: String,
     pub hubs: Vec<String>,

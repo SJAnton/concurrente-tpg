@@ -12,13 +12,13 @@ pub type SharedHub = Arc<Mutex<Hub>>;
 #[derive(serde::Serialize, serde::Deserialize, Debug)]
 pub enum RingMessage {
     Election {
-        sender_id: u64,
-        highest_id: u64,
+        sender_id: Id,
+        highest_id: Id,
         highest_id_addr: String,
     },
     Coordinator {
-        sender_id: u64,
-        leader_id: u64,
+        sender_id: Id,
+        leader_id: Id,
         leader_addr: String,
     },
     RequestLeader {
@@ -37,7 +37,7 @@ pub struct Hub {
     next_card_id: Id,
     card_company_mapping: HashMap<Id, Id>,
 
-    id: u64,
+    id: Id,
     addr: String,
     hubs: Vec<String>,
     in_election: bool,
@@ -47,22 +47,21 @@ pub struct Hub {
 
 impl Default for Hub {
     fn default() -> Self {
-        Self::new(1, "0.0.0.1:8080".to_string(), Vec::new())
+        Self::new(1, "0.0.0.0:8080".to_string(), Vec::new())
     }
 }
 
 impl Hub {
-    pub fn new(id: u64, addr: String, hubs: Vec<String>) -> Self {
+    pub fn new(id: Id, addr: String, hubs: Vec<String>) -> Self {
         Self {
-            // TODO: These should be read from file if previous cards exist
             companies: HashMap::new(),
             card_company_mapping: HashMap::new(),
             next_acc_id: 1,
             next_card_id: 1,
 
-            id: id,
-            addr: addr,
-            hubs: hubs,
+            id,
+            addr,
+            hubs,
             in_election: false,
             leader_addr: None,
             is_leader: false,
@@ -263,7 +262,7 @@ impl Hub {
                     self.start_leader_election().await;
                 }
             }
-            _ => return,
+            _ => {}
         }
     }
 

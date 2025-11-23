@@ -1,11 +1,15 @@
 use tokio::fs;
+use tokio::sync::Mutex;
 
 use crate::services::common::logger::Logger;
 use crate::services::common::messages::Message;
 use std::error::Error;
 use std::path::PathBuf;
+use std::sync::Arc;
 use tokio::fs::OpenOptions;
 use tokio::io::AsyncWriteExt;
+
+pub type SharedWal = Arc<Mutex<Wal>>;
 
 /// A Write-Ahead Log (WAL) struct for persisting messages to disk.
 ///

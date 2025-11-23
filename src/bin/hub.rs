@@ -3,7 +3,7 @@ use std::sync::Arc;
 use tokio::net::TcpListener;
 use tokio::sync::Mutex;
 use tp2::services::common::logger::Logger;
-use tp2::services::hub::entities::Hub;
+use tp2::services::hub::persistence::{build_hub_from_wal, build_wal};
 use tp2::services::hub::serve::handle_connection;
 
 #[tokio::main]
@@ -11,7 +11,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let cli = tp2::services::hub::argparse::parse_args()?;
     let ip = format!("0.0.0.0:{}", cli.port);
     Logger::info(format!("Starting hub {} on port {}", cli.name, cli.port).as_str());
-    let hub = Arc::new(Mutex::new(Hub::new(cli.id, ip.clone(), cli.hubs.clone())));
+    let wal = build_wal(&cli);
+    let hub = build_hub_from_wal(&wal, cli.id, &ip, cli.hubs).await?;
+    let shared_wal = Arc::new(Mutex::new(wal));
+    let hub = Arc::new(Mutex::new(hub));
 
     {
         hub.lock().await.get_leader().await;
@@ -35,7 +38,12 @@ async fn main() -> Result<(), Box<dyn Error>> {
         match listener.accept().await {
             Ok((socket, peer_addr)) => {
                 Logger::info(format!("Connection received from {}", peer_addr).as_str());
-                tokio::spawn(handle_connection(socket, peer_addr, hub.clone()));
+                tokio::spawn(handle_connection(
+                    socket,
+                    peer_addr,
+                    hub.clone(),
+                    shared_wal.clone(),
+                ));
             }
             Err(e) => {
                 Logger::error(format!("Connection failed: {}", e).as_str());
