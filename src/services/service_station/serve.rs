@@ -50,17 +50,20 @@ pub async fn serve_client(
             } => {
                 let wal_guard = wal.lock().await;
                 let response = build_response_message(*card_id, *price, *amount, currency.clone());
-                if forward_to_hub(&wal_guard, response.clone(), q.clone(), pool).await
-                    && let Ok(hub_response) = pool.receive_message().await
-                {
-                    let response = match hub_response {
-                        Message::FillResponseSuccess => response,
-                        _ => hub_response,
-                    };
-                    send_message_to_client(&mut message_framed, &response).await;
-                } else {
-                    Logger::warn("Could not forward to hub. Will try later.");
-                    send_message_to_client(&mut message_framed, &response).await;
+                match forward_to_hub(&wal_guard, response.clone(), q.clone(), pool).await {
+                    Ok(msg) => {
+                        let response = match msg {
+                            Message::FillResponseSuccess => response,
+                            _ => msg,
+                        };
+                        send_message_to_client(&mut message_framed, &response).await;
+                    }
+                    Err(e) => {
+                        Logger::warn(
+                            format!("Could not forward to hub. Will try later. {}", e).as_str(),
+                        );
+                        send_message_to_client(&mut message_framed, &response).await;
+                    }
                 }
             }
             _ => {

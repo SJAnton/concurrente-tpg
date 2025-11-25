@@ -42,4 +42,16 @@ pub enum Message {
     CompanyResponseError {
         reason: String,
     },
+    Unprocessed {
+        reason: String,
+    },
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
+#[serde(tag = "type", content = "data")]
+pub enum Transaction {
+    Prepare { message: Message },
+    PrepareAck,
+    Abort,
+    Commit,
 }

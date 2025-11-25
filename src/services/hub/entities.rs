@@ -1,9 +1,18 @@
-use std::{collections::HashMap, sync::Arc};
-use tokio::sync::Mutex;
+use std::{
+    collections::{HashMap, hash_map::Entry},
+    error::Error,
+    sync::Arc,
+};
+use tokio::{
+    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
+    net::TcpStream,
+    sync::Mutex,
+};
 
-use crate::services::{
-    common::logger::Logger,
-    hub::serve::{is_leader_alive, send_to_successor},
+use crate::services::common::{
+    logger::{self, Logger},
+    messages::{Message, Transaction},
+    wal::SharedWal,
 };
 
 pub type Id = u32;
@@ -40,8 +49,11 @@ pub struct Hub {
     id: Id,
     addr: String,
     hubs: Vec<String>,
+    hubs_streams: HashMap<String, TcpStream>,
+
     in_election: bool,
     leader_addr: Option<String>,
+    leader_stream: Option<TcpStream>,
     pub is_leader: bool,
 }
 
@@ -64,6 +76,8 @@ impl Hub {
             hubs,
             in_election: false,
             leader_addr: None,
+            hubs_streams: HashMap::new(),
+            leader_stream: None,
             is_leader: false,
         }
     }
@@ -150,15 +164,61 @@ impl Hub {
         Ok(())
     }
 
+    async fn is_leader_alive(&mut self) -> bool {
+        let mut is_alive = false;
+        if let Some(leader_addr) = &self.leader_addr.clone() {
+            Logger::debug(format!("Checking leader at {}", leader_addr).as_str());
+            if let Ok(stream) = self.get_hub_stream(leader_addr).await {
+                let string = serde_json::to_string(&RingMessage::Ping).unwrap();
+
+                is_alive = stream
+                    .write_all(format!("{}\n", string).as_bytes())
+                    .await
+                    .is_ok();
+            }
+            if !is_alive {
+                self.reset_hub_stream(leader_addr);
+            }
+        }
+        is_alive
+    }
+
+    async fn send_message(&mut self, addr: &String, msg: &RingMessage) -> Result<(), String> {
+        let stream = self.get_hub_stream(addr).await?;
+        let string =
+            serde_json::to_string(&msg).map_err(|e| format!("Could not parse message {:?}", e))?;
+        stream
+            .write_all(format!("{}\n", string).as_bytes())
+            .await
+            .map_err(|e| format!("Could not send message to {}: {}", addr, e))?;
+        Logger::info(format!("Message sent to {}", addr).as_str());
+        Ok(())
+    }
+
+    async fn send_to_successor(&mut self, msg: RingMessage) -> bool {
+        let mut found_successor = false;
+        for addr in self.hubs.clone() {
+            match self.send_message(&addr, &msg).await {
+                Ok(_) => {
+                    found_successor = true;
+                    break;
+                }
+                Err(e) => {
+                    self.reset_hub_stream(&addr);
+                    Logger::error(e.as_str());
+                }
+            }
+        }
+        found_successor
+    }
+
     pub async fn get_leader(&mut self) {
         Logger::info("Sending message to successor to get the leader's IP address...");
-        let found_successor = send_to_successor(
-            &self.hubs,
-            RingMessage::RequestLeader {
+        let found_successor = self
+            .send_to_successor(RingMessage::RequestLeader {
                 requester_addr: self.addr.clone(),
-            },
-        )
-        .await;
+            })
+            .await;
         if found_successor {
             return;
         }
@@ -172,15 +232,13 @@ impl Hub {
         }
         self.in_election = true;
         Logger::info("Starting leader election process...");
-        let found_successor = send_to_successor(
-            &self.hubs,
-            RingMessage::Election {
+        let found_successor = self
+            .send_to_successor(RingMessage::Election {
                 sender_id: self.id,
                 highest_id: self.id,
                 highest_id_addr: self.addr.clone(),
-            },
-        )
-        .await;
+            })
+            .await;
         if found_successor {
             return;
         }
@@ -188,6 +246,7 @@ impl Hub {
         self.leader_addr = Some(self.addr.clone());
         self.in_election = false;
         Logger::info(format!("New leader ID: {}", self.id).as_str());
+        Logger::info("I'm the new leader but I'm alone");
     }
 
     pub async fn handle_leader_election(&mut self, msg: RingMessage) {
@@ -198,28 +257,23 @@ impl Hub {
                 mut highest_id_addr,
             } => {
                 if self.id == sender_id {
-                    send_to_successor(
-                        &self.hubs,
-                        RingMessage::Coordinator {
-                            sender_id: self.id,
-                            leader_id: highest_id,
-                            leader_addr: highest_id_addr,
-                        },
-                    )
+                    self.send_to_successor(RingMessage::Coordinator {
+                        sender_id: self.id,
+                        leader_id: highest_id,
+                        leader_addr: highest_id_addr,
+                    })
                     .await;
+                    Logger::info(format!("Leader ID: {}", highest_id).as_str());
                     return;
                 } else if self.id > highest_id {
                     highest_id = self.id;
                     highest_id_addr = self.addr.clone();
                 }
-                send_to_successor(
-                    &self.hubs,
-                    RingMessage::Election {
-                        sender_id,
-                        highest_id,
-                        highest_id_addr,
-                    },
-                )
+                self.send_to_successor(RingMessage::Election {
+                    sender_id,
+                    highest_id,
+                    highest_id_addr,
+                })
                 .await;
             }
             RingMessage::Coordinator {
@@ -234,24 +288,31 @@ impl Hub {
                 if self.id == sender_id {
                     return;
                 }
-                send_to_successor(
-                    &self.hubs,
-                    RingMessage::Coordinator {
-                        sender_id,
-                        leader_id,
-                        leader_addr,
-                    },
-                )
+                if self.is_leader {
+                    Logger::info("I'm the leader");
+                }
+                self.send_to_successor(RingMessage::Coordinator {
+                    sender_id,
+                    leader_id,
+                    leader_addr,
+                })
                 .await;
             }
             RingMessage::RequestLeader { requester_addr } => {
-                send_to_successor(
-                    &vec![requester_addr],
-                    RingMessage::RequestLeaderResponse {
-                        leader_addr: self.leader_addr.clone(),
-                    },
-                )
-                .await;
+                match self
+                    .send_message(
+                        &requester_addr,
+                        &RingMessage::RequestLeaderResponse {
+                            leader_addr: self.leader_addr.clone(),
+                        },
+                    )
+                    .await
+                {
+                    Ok(_) => Logger::debug(
+                        format!("Request leader received from {}", requester_addr).as_str(),
+                    ),
+                    Err(e) => Logger::error(e.as_str()),
+                };
             }
             RingMessage::RequestLeaderResponse { leader_addr } => {
                 if let Some(addr) = leader_addr.clone() {
@@ -262,27 +323,166 @@ impl Hub {
                     self.start_leader_election().await;
                 }
             }
-            _ => {}
+            RingMessage::Ping => {}
         }
     }
 
-    pub async fn ping_leader(&mut self) {
-        let leader_addr = match &self.leader_addr {
-            Some(addr) => addr.clone(),
-            None => return,
-        };
+    pub async fn ping_leader(&mut self) -> Result<(), String> {
         if self.in_election || self.is_leader {
-            return;
+            return Ok(());
         }
-        Logger::debug("Checking if leader is active...");
-        if !is_leader_alive(leader_addr.clone()).await {
-            Logger::info(
-                format!("Leader at {} is down, starting election...", leader_addr).as_str(),
+        if !self.is_leader_alive().await {
+            Logger::warn(
+                format!(
+                    "Leader at {:?} is down, starting election...",
+                    self.leader_addr.clone().unwrap_or("-".to_string())
+                )
+                .as_str(),
             );
             self.start_leader_election().await;
-            return;
+            return Ok(());
         }
-        Logger::info(format!("Leader at {} is active", leader_addr).as_str());
+        Logger::debug(
+            format!(
+                "Leader at {:?} is active",
+                self.leader_addr.clone().unwrap_or("-".to_string())
+            )
+            .as_str(),
+        );
+        Ok(())
+    }
+
+    pub fn reset_leader_stream(&mut self) {
+        self.leader_stream = None
+    }
+
+    async fn get_leader_stream(&mut self) -> Result<&mut TcpStream, String> {
+        if self.leader_stream.is_none() {
+            let leader_addr = self.leader_addr.clone().ok_or("No leader defined")?;
+
+            let stream = TcpStream::connect(leader_addr)
+                .await
+                .map_err(|e| format!("Could not connect to leader: {:?}", e))?;
+
+            self.leader_stream = Some(stream);
+        }
+
+        self.leader_stream
+            .as_mut()
+            .ok_or("Could not connect to leader".to_string())
+    }
+
+    pub async fn forward_message_to_leader(
+        &mut self,
+        msg: &Message,
+    ) -> Result<Message, Box<dyn Error>> {
+        let leader_stream = self.get_leader_stream().await?;
+        let string =
+            serde_json::to_string(msg).map_err(|e| format!("Could not parse message {:?}", e))?;
+        let _ = leader_stream
+            .write_all(format!("{}\n", string).as_bytes())
+            .await;
+        Logger::info(format!("Message forwarded to leader at {:?}", leader_stream).as_str());
+        let mut response = String::new();
+        Logger::debug("Waiting for a response...");
+        let mut buffer = BufReader::new(leader_stream);
+        buffer
+            .read_line(&mut response)
+            .await
+            .map_err(|e| format!("Could not receive leader response {:?}", e))?;
+        Logger::debug(format!("Response: {}", response).as_str());
+
+        let msg = serde_json::from_str::<Message>(&response)
+            .map_err(|e| format!("Could not parse leader response {:?}", e))?;
+
+        Ok(msg)
+    }
+
+    async fn broadcast_message(&mut self, msg: &Transaction) -> Result<(), Box<dyn Error>> {
+        logger::Logger::debug("Broadcasting message to all nodes in the ring...");
+        for hub_address in self.hubs.clone() {
+            let stream = self.get_hub_stream(&hub_address).await?;
+            let string = serde_json::to_string(msg)
+                .map_err(|e| format!("Could not parse message {:?}", e))?;
+            stream.write_all(format!("{}\n", string).as_bytes()).await?;
+            logger::Logger::debug(
+                format!("Message broadcasted to node at {:?}", hub_address).as_str(),
+            );
+        }
+        Ok(())
+    }
+
+    async fn wait_for_ready_ack(&mut self) -> Result<bool, Box<dyn Error>> {
+        logger::Logger::debug("Waiting for READY ACK from all nodes in the ring...");
+
+        let mut all_agree = true;
+        for hub_address in self.hubs.clone() {
+            let mut line = String::new();
+            let stream = self.get_hub_stream(&hub_address).await?;
+            logger::Logger::debug(format!("Stream stablished {:?}", stream).as_str());
+
+            let mut buffer = BufReader::new(stream);
+
+            logger::Logger::debug(format!("Waiting for {} response..", hub_address).as_str());
+            buffer.read_line(&mut line).await?;
+            logger::Logger::debug(format!("Received response {}", line).as_str());
+            let message = serde_json::from_str::<Transaction>(&line)
+                .map_err(|e| format!("Could not parse message {:?}", e))?;
+            if let Transaction::PrepareAck = message {
+                logger::Logger::debug(
+                    format!("Received READY ACK from node at {:?}", hub_address).as_str(),
+                );
+            } else {
+                all_agree = false;
+                logger::Logger::error(
+                    format!(
+                        "Did not receive READY ACK from node at {:?}, received {:?} instead",
+                        hub_address, message
+                    )
+                    .as_str(),
+                );
+            }
+        }
+        Ok(all_agree)
+    }
+
+    fn reset_hub_stream(&mut self, addr: &String) {
+        self.hubs_streams.remove(addr);
+    }
+
+    async fn get_hub_stream(&mut self, addr: &String) -> Result<&mut TcpStream, String> {
+        if let Entry::Vacant(entry) = self.hubs_streams.entry(addr.clone()) {
+            let stream = TcpStream::connect(addr)
+                .await
+                .map_err(|e| format!("Could not connect to {}: {:?}", addr, e))?;
+            entry.insert(stream);
+        }
+        self.hubs_streams
+            .get_mut(&addr.clone())
+            .ok_or(format!("Could not get a connection to {}", addr))
+    }
+
+    pub async fn commit_message(
+        &mut self,
+        wal: SharedWal,
+        msg: &Message,
+    ) -> Result<(), Box<dyn Error>> {
+        logger::Logger::debug("Committing message to all nodes in the ring...");
+        self.broadcast_message(&Transaction::Prepare {
+            message: msg.clone(),
+        })
+        .await?;
+        let all_ack = self.wait_for_ready_ack().await?;
+        if all_ack {
+            logger::Logger::info("All nodes agreed to commit the message.");
+            wal.lock().await.append(msg).await?;
+            self.broadcast_message(&Transaction::Commit).await?;
+        } else {
+            logger::Logger::error("Not every node agreed to commit the message. Aborting commit.");
+            self.broadcast_message(&Transaction::Abort).await?;
+            return Err("Commit aborted due to lack of consensus".into());
+        }
+        Ok(())
     }
 }
 

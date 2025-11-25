@@ -9,11 +9,8 @@ pub async fn forward_to_hub(
     msg: Message,
     q: SharedMessageQueue,
     pool: &mut TcpStreamPool,
-) -> bool {
-    if let Err(e) = wal.append(&msg).await {
-        Logger::error(format!("failed to append wal: {}", e).as_str());
-        return false;
-    }
+) -> Result<Message, String> {
+    wal.append(&msg).await?;
 
     {
         let mut guard = q.lock().await;
@@ -23,8 +20,15 @@ pub async fn forward_to_hub(
         }
     }
 
-    if pool.send_message(&msg).await.is_ok() {
-        Logger::debug("Forwarded to hub");
+    pool.send_message(&msg).await?;
+    let message = pool.receive_message().await?;
+    Logger::debug(format!("Response from hub: {:?}", message).as_str());
+    if let Message::Unprocessed { reason } = message {
+        Logger::warn(format!("Hub could not process message: {}", reason).as_str());
+        return Err("Unprocessed message".to_string());
+    }
+    Logger::debug("Forwarded to hub");
+    {
         let mut guard = q.lock().await;
         if let Some(pos) = guard.iter().position(|m| m == &msg) {
             guard.remove(pos);
@@ -32,7 +36,6 @@ pub async fn forward_to_hub(
                 Logger::error(format!("failed to rewrite wal after remove: {}", e).as_str());
             }
         }
-        return true;
     }
-    false
+    Ok(message)
 }

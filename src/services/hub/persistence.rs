@@ -39,7 +39,7 @@ pub async fn build_hub_from_wal(
 }
 
 /// Only store in the WAL the messages that modify the state
-fn does_message_need_wal(message: &Message) -> bool {
+pub fn does_message_need_commit(message: &Message) -> bool {
     matches!(
         message,
         Message::FillProcessed { .. }
@@ -54,7 +54,7 @@ fn does_message_need_wal(message: &Message) -> bool {
 }
 
 pub async fn write_message_to_wal(wal: SharedWal, message: &Message) -> Result<(), Box<dyn Error>> {
-    if does_message_need_wal(message) {
+    if does_message_need_commit(message) {
         wal.lock().await.append(message).await?;
     }
     Ok(())

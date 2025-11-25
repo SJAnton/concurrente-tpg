@@ -1,8 +1,10 @@
+use std::fmt::Debug;
+
 use crate::services::{
     common::{logger::Logger, messages::Message},
     company::argparse::Action,
     hub::{
-        entities::{Hub, Id, SharedHub},
+        entities::{Hub, Id},
         process::{
             get_card_balance, get_cards, get_total_balance, register, request_new_card,
             set_account_limit, set_card_limit,
@@ -12,20 +14,24 @@ use crate::services::{
 use tokio::io::{AsyncWrite, AsyncWriteExt};
 
 pub async fn process_message(
+    hub: &mut Hub,
     message: &Message,
-    writer: &mut (impl AsyncWrite + Unpin),
-    hub: SharedHub,
+    writer: &mut (impl AsyncWrite + Unpin + Debug),
 ) {
-    Logger::info(format!("processing Message {:?}", message).as_str());
-    let mut hub = hub.lock().await;
-    let response_msg = read_message(&mut hub, message);
+    Logger::info(format!("processing message {:?}", message).as_str());
+
+    let response_msg = read_message(hub, message);
     if let Some(msg) = &response_msg
         && let Ok(message_string) = serde_json::to_string(&msg)
     {
         Logger::debug(format!("About to send {}", message_string).as_str());
-        let _ = writer
+        match writer
             .write(format!("{}\n", message_string).as_bytes())
-            .await;
+            .await
+        {
+            Ok(n) => Logger::debug(format!("message sent {} {:?}", n, writer).as_str()),
+            Err(e) => Logger::error(format!("Could not send message: {:?}", e).as_str()),
+        }
     } else {
         Logger::error(format!("Could not serialize response {:?}", response_msg).as_str());
     }
@@ -34,6 +40,8 @@ pub async fn process_message(
 pub fn read_message(hub: &mut Hub, message: &Message) -> Option<Message> {
     match message {
         Message::FillProcessed { card_id, total, .. } => {
+            Logger::info(format!("its a fill proce {:?}", message).as_str());
+
             Some(process_fill_processed(hub, *card_id, *total))
         }
         Message::CompanyRequest { action, .. } => Some(process_company_action(hub, action)),

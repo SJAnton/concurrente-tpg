@@ -1,41 +1,15 @@
 use std::error::Error;
+use std::fmt::Debug;
 use std::net::SocketAddr;
 use tokio::io::{AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
 
 use crate::services::common::logger::Logger;
-use crate::services::common::messages::Message;
+use crate::services::common::messages::{Message, Transaction};
 use crate::services::common::wal::SharedWal;
 use crate::services::hub::dispatch::process_message;
-use crate::services::hub::entities::{RingMessage, SharedHub};
-use crate::services::hub::persistence::write_message_to_wal;
-
-pub async fn is_leader_alive(leader_addr: String) -> bool {
-    match TcpStream::connect(leader_addr).await {
-        Ok(mut stream) => {
-            let string = serde_json::to_string(&RingMessage::Ping).unwrap();
-            stream
-                .write_all(format!("{}\n", string).as_bytes())
-                .await
-                .is_ok()
-        }
-        Err(_) => false,
-    }
-}
-
-pub async fn send_to_successor(hubs: &Vec<String>, msg: RingMessage) -> bool {
-    let mut found_successor = false;
-    for addr in hubs {
-        if let Ok(mut stream) = TcpStream::connect(addr).await {
-            let string = serde_json::to_string(&msg).unwrap();
-            let _ = stream.write_all(format!("{}\n", string).as_bytes()).await;
-            Logger::info(format!("Message sent to {}", addr).as_str());
-            found_successor = true;
-            break;
-        }
-    }
-    found_successor
-}
+use crate::services::hub::entities::{Hub, RingMessage, SharedHub};
+use crate::services::hub::persistence::does_message_need_commit;
 
 pub async fn handle_connection(
     mut socket: TcpStream,
@@ -75,16 +49,52 @@ pub async fn handle_connection(
     }
 }
 
+async fn forward_message_to_leader(
+    hub: &mut Hub,
+    writer: &mut (impl AsyncWrite + Unpin),
+    msg: &Message,
+) -> Result<(), String> {
+    Logger::debug("Forwarding message to leader");
+    let response_msg = match hub.forward_message_to_leader(msg).await {
+        Ok(response_msg) => response_msg,
+        Err(e) => {
+            hub.reset_leader_stream();
+            Logger::error(format!("Could not forward message to leader: {}", e).as_str());
+            Message::Unprocessed {
+                reason: "Could not forward message to leader".to_string(),
+            }
+        }
+    };
+
+    let response_string = serde_json::to_string(&response_msg)
+        .map_err(|e| format!("Error parsing response {:?}", e))?;
+    writer
+        .write_all(format!("{}\n", response_string).as_bytes())
+        .await
+        .map_err(|e| format!("Error sending response {:?}", e))?;
+    Ok(())
+}
+
 async fn read_message(
     hub: SharedHub,
     wal: SharedWal,
     line: &str,
-    writer: &mut (impl AsyncWrite + Unpin),
+    writer: &mut (impl AsyncWrite + Unpin + Debug),
     peer_addr: SocketAddr,
 ) -> Result<(), Box<dyn Error>> {
     if let Ok(msg) = serde_json::from_str::<Message>(line) {
-        write_message_to_wal(wal.clone(), &msg).await?;
-        process_message(&msg, writer, hub.clone()).await;
+        let mut local_hub = hub.lock().await;
+        if local_hub.is_leader {
+            Logger::debug(format!("Leader processing message: {:?}", msg).as_str());
+            process_message(&mut local_hub, &msg, writer).await;
+            if does_message_need_commit(&msg) {
+                Logger::debug(format!("Leader about to commit message: {:?}", msg).as_str());
+                local_hub.commit_message(wal.clone(), &msg).await?;
+                Logger::debug(format!("message was commited: {:?}", msg).as_str());
+            }
+        } else {
+            forward_message_to_leader(&mut local_hub, writer, &msg.clone()).await?;
+        }
     } else if let Ok(ring_msg) = serde_json::from_str::<RingMessage>(line) {
         let hub = hub.clone();
         tokio::spawn(async move {
@@ -92,6 +102,35 @@ async fn read_message(
             hub.handle_leader_election(ring_msg).await;
         });
         return Ok(());
+    } else if let Ok(transaction) = serde_json::from_str::<Transaction>(line) {
+        let local_hub = hub.lock().await;
+        if local_hub.is_leader {
+            Logger::warn(
+                format!("Leader received unexpected transaction: {:?}", transaction).as_str(),
+            );
+        } else {
+            Logger::debug(format!("Processing transaction message {:?}", transaction).as_str());
+            match transaction {
+                Transaction::Prepare { message } => {
+                    wal.lock().await.prepare(&message);
+                    let ack_string = serde_json::to_string(&Transaction::PrepareAck)?;
+                    Logger::debug(format!("Processing ack {:?}", ack_string).as_str());
+                    writer
+                        .write_all(format!("{}\n", ack_string).as_bytes())
+                        .await?;
+                    Logger::debug("ack sent");
+                }
+                Transaction::Commit => {
+                    wal.lock().await.commit().await?;
+                }
+                Transaction::Abort => {
+                    wal.lock().await.abort();
+                }
+                _ => {
+                    Logger::warn("Non-leader received unexpected transaction type");
+                }
+            }
+        }
     } else {
         Logger::warn(format!("Unknown message from {} {}", peer_addr, line.trim()).as_str());
     }

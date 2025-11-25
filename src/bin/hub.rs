@@ -9,10 +9,11 @@ use tp2::services::hub::serve::handle_connection;
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
     let cli = tp2::services::hub::argparse::parse_args()?;
-    let ip = format!("0.0.0.0:{}", cli.port);
+    let listen_address = format!("0.0.0.0:{}", cli.port);
+    let serve_address = format!("127.0.0.1:{}", cli.port);
     Logger::info(format!("Starting hub {} on port {}", cli.name, cli.port).as_str());
     let wal = build_wal(&cli);
-    let hub = build_hub_from_wal(&wal, cli.id, &ip, cli.hubs).await?;
+    let hub = build_hub_from_wal(&wal, cli.id, &serve_address, cli.hubs).await?;
     let shared_wal = Arc::new(Mutex::new(wal));
     let hub = Arc::new(Mutex::new(hub));
 
@@ -25,14 +26,16 @@ async fn main() -> Result<(), Box<dyn Error>> {
         tokio::spawn(async move {
             loop {
                 {
-                    hub_clone.lock().await.ping_leader().await;
+                    if let Err(e) = hub_clone.lock().await.ping_leader().await {
+                        Logger::warn(format!("Could not ping leader: {}", e).as_str());
+                    }
                 }
                 tokio::time::sleep(std::time::Duration::from_secs(5)).await;
             }
         });
     }
 
-    let listener = TcpListener::bind(ip.clone()).await?;
+    let listener = TcpListener::bind(listen_address.clone()).await?;
     Logger::info(format!("Server running on port {}", cli.port).as_str());
     loop {
         match listener.accept().await {

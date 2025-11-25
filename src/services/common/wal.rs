@@ -18,23 +18,33 @@ pub type SharedWal = Arc<Mutex<Wal>>;
 #[derive(Clone)]
 pub struct Wal {
     path: PathBuf,
+    pending_messages: Vec<Message>,
 }
 
 impl Wal {
     pub fn new<P: Into<PathBuf>>(path: P) -> Self {
-        Self { path: path.into() }
+        Self {
+            path: path.into(),
+            pending_messages: Vec::new(),
+        }
     }
 
     /// Appends a message to the WAL file.
-    pub async fn append(&self, msg: &Message) -> Result<(), Box<dyn Error>> {
+    pub async fn append(&self, msg: &Message) -> Result<(), String> {
         let mut file = OpenOptions::new()
             .create(true)
             .append(true)
             .open(&self.path)
-            .await?;
-        let s = serde_json::to_string(msg)? + "\n";
-        file.write_all(s.as_bytes()).await?;
-        file.flush().await?;
+            .await
+            .map_err(|e| format!("Could not open WAL file {}", e))?;
+        let s = serde_json::to_string(msg).map_err(|e| format!("Could not parse message {}", e))?
+            + "\n";
+        file.write_all(s.as_bytes())
+            .await
+            .map_err(|e| format!("Could not write to WAL file {}", e))?;
+        file.flush()
+            .await
+            .map_err(|e| format!("Could not flush WAL file {}", e))?;
         Ok(())
     }
 
@@ -77,6 +87,21 @@ impl Wal {
         drop(file);
         fs::rename(tmp, &self.path).await?;
         Ok(())
+    }
+
+    pub fn prepare(&mut self, msg: &Message) {
+        self.pending_messages.push(msg.clone());
+    }
+
+    pub async fn commit(&self) -> Result<(), Box<dyn Error>> {
+        for msg in &self.pending_messages {
+            self.append(msg).await?;
+        }
+        Ok(())
+    }
+
+    pub fn abort(&mut self) {
+        self.pending_messages.clear();
     }
 }
 
