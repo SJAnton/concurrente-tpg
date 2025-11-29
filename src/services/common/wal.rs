@@ -94,10 +94,11 @@ impl Wal {
         self.pending_messages.push(msg.clone());
     }
 
-    pub async fn commit(&self) -> Result<(), Box<dyn Error>> {
+    pub async fn commit(&mut self) -> Result<(), Box<dyn Error>> {
         for msg in &self.pending_messages {
             self.append(msg).await?;
         }
+        self.pending_messages.clear();
         Ok(())
     }
 
