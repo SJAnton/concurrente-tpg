@@ -2,11 +2,13 @@ use std::{
     collections::{HashMap, hash_map::Entry},
     error::Error,
     sync::Arc,
+    time::Duration,
 };
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
     net::TcpStream,
     sync::Mutex,
+    time::timeout,
 };
 
 use crate::services::common::{
@@ -14,6 +16,8 @@ use crate::services::common::{
     messages::{Message, Transaction},
     wal::SharedWal,
 };
+
+const TIMEOUT: Duration = Duration::from_secs(5);
 
 pub type Id = u32;
 pub type SharedHub = Arc<Mutex<Hub>>;
@@ -37,6 +41,7 @@ pub enum RingMessage {
         leader_addr: Option<String>,
     },
     Ping,
+    Pong,
 }
 
 #[derive(Debug)]
@@ -51,7 +56,7 @@ pub struct Hub {
     hubs: Vec<String>,
     hubs_streams: HashMap<String, TcpStream>,
 
-    in_election: bool,
+    pub in_election: bool,
     leader_addr: Option<String>,
     leader_stream: Option<TcpStream>,
     pub is_leader: bool,
@@ -171,10 +176,25 @@ impl Hub {
             if let Ok(stream) = self.get_hub_stream(leader_addr).await {
                 let string = serde_json::to_string(&RingMessage::Ping).unwrap();
 
-                is_alive = stream
+                if stream
                     .write_all(format!("{}\n", string).as_bytes())
                     .await
-                    .is_ok();
+                    .is_ok()
+                {
+                    let mut reader = BufReader::new(stream);
+                    let mut line = String::new();
+                    if reader.read_line(&mut line).await.is_ok()
+                        && let Ok(response) = serde_json::from_str::<RingMessage>(&line)
+                        && let RingMessage::Pong = response
+                    {
+                        Logger::debug("Received Pong from leader");
+                        is_alive = true;
+                    } else {
+                        Logger::warn("Did not receive Pong from leader '{buf}'");
+                    }
+                }
+
+                Logger::debug("Ping sent to leader");
             }
             if !is_alive {
                 self.reset_hub_stream(leader_addr);
@@ -324,6 +344,7 @@ impl Hub {
                 }
             }
             RingMessage::Ping => {}
+            RingMessage::Pong => {}
         }
     }
 
@@ -332,6 +353,7 @@ impl Hub {
             return Ok(());
         }
         if !self.is_leader_alive().await {
+            self.reset_leader_stream();
             Logger::warn(
                 format!(
                     "Leader at {:?} is down, starting election...",
@@ -357,9 +379,9 @@ impl Hub {
     }
 
     async fn get_leader_stream(&mut self) -> Result<&mut TcpStream, String> {
+        self.ping_leader().await?;
         if self.leader_stream.is_none() {
             let leader_addr = self.leader_addr.clone().ok_or("No leader defined")?;
-
             let stream = TcpStream::connect(leader_addr)
                 .await
                 .map_err(|e| format!("Could not connect to leader: {:?}", e))?;
@@ -379,21 +401,20 @@ impl Hub {
         let leader_stream = self.get_leader_stream().await?;
         let string =
             serde_json::to_string(msg).map_err(|e| format!("Could not parse message {:?}", e))?;
-        let _ = leader_stream
+        leader_stream
             .write_all(format!("{}\n", string).as_bytes())
-            .await;
+            .await?;
         Logger::info(format!("Message forwarded to leader at {:?}", leader_stream).as_str());
         let mut response = String::new();
-        Logger::debug("Waiting for a response...");
+        Logger::debug("Waiting for a leader response...");
         let mut buffer = BufReader::new(leader_stream);
         buffer
             .read_line(&mut response)
             .await
             .map_err(|e| format!("Could not receive leader response {:?}", e))?;
         Logger::debug(format!("Response: {}", response).as_str());
-
         let msg = serde_json::from_str::<Message>(&response)
-            .map_err(|e| format!("Could not parse leader response {:?}", e))?;
+            .map_err(|e| format!("Could not parse leader response {:?} {response}", e))?;
 
         Ok(msg)
     }
@@ -404,7 +425,12 @@ impl Hub {
             let stream = self.get_hub_stream(&hub_address).await?;
             let string = serde_json::to_string(msg)
                 .map_err(|e| format!("Could not parse message {:?}", e))?;
-            stream.write_all(format!("{}\n", string).as_bytes()).await?;
+            timeout(
+                TIMEOUT,
+                stream.write_all(format!("{}\n", string).as_bytes()),
+            )
+            .await?
+            .map_err(|e| format!("Could not send message to {}: {}", hub_address, e))?;
             logger::Logger::debug(
                 format!("Message broadcasted to node at {:?}", hub_address).as_str(),
             );

@@ -84,7 +84,24 @@ async fn read_message(
 ) -> Result<(), Box<dyn Error>> {
     if let Ok(msg) = serde_json::from_str::<Message>(line) {
         let mut local_hub = hub.lock().await;
-        if local_hub.is_leader {
+        local_hub.ping_leader().await?;
+        if local_hub.in_election {
+            Logger::warn(
+                format!("Hub is in election mode, cannot process message: {:?}", msg).as_str(),
+            );
+            writer
+                .write_all(
+                    format!(
+                        "{}\n",
+                        serde_json::to_string(&Message::Unprocessed {
+                            reason: "Hub is unavailable".to_string()
+                        })?
+                    )
+                    .as_bytes(),
+                )
+                .await?;
+            return Ok(());
+        } else if local_hub.is_leader {
             Logger::debug(format!("Leader processing message: {:?}", msg).as_str());
             process_message(&mut local_hub, &msg, writer).await;
             if does_message_need_commit(&msg) {
@@ -96,6 +113,13 @@ async fn read_message(
             forward_message_to_leader(&mut local_hub, writer, &msg.clone()).await?;
         }
     } else if let Ok(ring_msg) = serde_json::from_str::<RingMessage>(line) {
+        if matches!(ring_msg, RingMessage::Ping) {
+            Logger::debug(format!("Received ping from {}", peer_addr).as_str());
+            writer
+                .write_all(format!("{}\n", serde_json::to_string(&RingMessage::Pong)?).as_bytes())
+                .await?;
+            return Ok(());
+        }
         let hub = hub.clone();
         tokio::spawn(async move {
             let mut hub = hub.lock().await;

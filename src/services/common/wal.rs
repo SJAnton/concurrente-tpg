@@ -10,6 +10,7 @@ use tokio::fs::OpenOptions;
 use tokio::io::AsyncWriteExt;
 
 pub type SharedWal = Arc<Mutex<Wal>>;
+const STATE_DIRECTORY: &str = "./state";
 
 /// A Write-Ahead Log (WAL) struct for persisting messages to disk.
 ///
@@ -24,7 +25,7 @@ pub struct Wal {
 impl Wal {
     pub fn new<P: Into<PathBuf>>(path: P) -> Self {
         Self {
-            path: path.into(),
+            path: (PathBuf::from(STATE_DIRECTORY).join(path.into())),
             pending_messages: Vec::new(),
         }
     }
