@@ -18,12 +18,16 @@ use crate::services::common::{
 
 const TIMEOUT: Duration = Duration::from_secs(5);
 
+/// Consensus mechanism for committing messages across multiple hub nodes
+///
+/// Implemented with a two-phase commit protocol to ensure consistency.
 #[derive(Debug)]
 pub struct HubConsensus {
     hubs: Vec<String>,
     hubs_streams: HashMap<String, TcpStream>,
 }
 
+/// Sends a message over a TCP stream with a timeout.
 async fn send_message_stream(
     stream: &mut TcpStream,
     msg: &Transaction,
@@ -46,6 +50,7 @@ impl HubConsensus {
         }
     }
 
+    /// Broadcasts a message to all nodes in the ring.
     async fn broadcast_message(&mut self, msg: &Transaction) -> Result<(), Box<dyn Error>> {
         logger::Logger::debug("Broadcasting message to all nodes in the ring...");
         for hub_address in self.hubs.clone() {
@@ -65,6 +70,7 @@ impl HubConsensus {
         Ok(())
     }
 
+    /// Retrieves or establishes a TCP stream to a given hub address.
     async fn get_hub_stream(&mut self, addr: &String) -> Result<&mut TcpStream, String> {
         if let Entry::Vacant(entry) = self.hubs_streams.entry(addr.clone()) {
             let stream = TcpStream::connect(addr)
@@ -77,6 +83,7 @@ impl HubConsensus {
             .ok_or(format!("Could not get a connection to {}", addr))
     }
 
+    /// Waits for READY ACK responses from all nodes in the ring.
     async fn wait_for_ready_ack(&mut self) -> Result<bool, Box<dyn Error>> {
         logger::Logger::debug("Waiting for READY ACK from all nodes in the ring...");
 
@@ -113,6 +120,7 @@ impl HubConsensus {
         Ok(all_agree)
     }
 
+    /// Commits a message to all nodes in the ring using a two-phase commit protocol.
     pub async fn commit_message(&mut self, wal: SharedWal, msg: &Message) -> Result<(), String> {
         logger::Logger::debug("Committing message to all nodes in the ring...");
         self.broadcast_message(&Transaction::Prepare {
@@ -140,7 +148,8 @@ impl HubConsensus {
         Ok(())
     }
 
-    pub fn reset_hub_stream(&mut self, addr: &String) {
+    /// Resets the TCP stream for a given hub address.
+    fn reset_hub_stream(&mut self, addr: &String) {
         self.hubs_streams.remove(addr);
     }
 }

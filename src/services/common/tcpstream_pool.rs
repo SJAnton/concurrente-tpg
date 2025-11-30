@@ -2,6 +2,7 @@ use tokio::net::TcpStream;
 
 use crate::services::common::{logger::Logger, message_frame::MessageFramed, messages::Message};
 
+/// A pool of TCP streams to multiple servers, allowing sending and receiving messages.
 pub struct TcpStreamPool {
     servers: Vec<String>,
     message_framed: Option<MessageFramed>,
@@ -22,6 +23,7 @@ impl TcpStreamPool {
         self.message_framed = None;
     }
 
+    /// Ensures there is an active connection to one of the servers in the pool.
     async fn ensure_connection(&mut self) -> Result<(), String> {
         if self.message_framed.is_some() {
             return Ok(());
@@ -44,6 +46,7 @@ impl TcpStreamPool {
         Err("ERROR: no available connections".to_string())
     }
 
+    /// Sends a Message to one of the servers in the pool.
     pub async fn send_message(&mut self, msg: &Message) -> Result<(), String> {
         self.ensure_connection().await?;
 
@@ -58,6 +61,7 @@ impl TcpStreamPool {
         }
     }
 
+    /// Receives a Message from one of the servers in the pool.
     pub async fn receive_message(&mut self) -> Result<Message, String> {
         self.ensure_connection().await?;
 

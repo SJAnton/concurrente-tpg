@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use crate::services::{common::messages::Id, hub::models::card::Card};
 
+/// Represents a company that manages multiple cards and their transactions.
 #[derive(Debug, Clone)]
 pub struct Company {
     pub name: String,
@@ -22,6 +23,7 @@ impl Company {
         }
     }
 
+    /// Adds a new card to the company's collection of cards.
     pub fn add_card(&mut self, card_id: Id, driver_id: Id) {
         self.cards.insert(
             card_id,
@@ -33,15 +35,17 @@ impl Company {
             },
         );
     }
-
+    /// Retrieves a card by its ID.
     pub fn get_card(&self, card_id: Id) -> Option<&Card> {
         self.cards.get(&card_id)
     }
 
+    /// Sets a spending limit on the company.
     pub fn set_limit(&mut self, limit: f32) {
         self.limit = Some(limit);
     }
 
+    /// Checks if a transaction amount exceeds the company's limit.
     pub fn check_limit(&self, amount: f32) -> bool {
         match self.limit {
             None => true,
@@ -49,6 +53,7 @@ impl Company {
         }
     }
 
+    /// Registers a fill transaction, updating both the company's and the card's balances.
     pub fn register_fill(
         &mut self,
         card_id: &Id,

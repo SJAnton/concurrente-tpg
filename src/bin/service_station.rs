@@ -9,6 +9,7 @@ use tp2::services::{
 
 pub const WAL_PATH: &str = "service_station_wal.jsonl";
 
+/// Entry point for the service station service
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
     let cli = parse_args()?;

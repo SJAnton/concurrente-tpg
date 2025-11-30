@@ -4,6 +4,7 @@ use tp2::services::common::logger::Logger;
 use tp2::services::company::argparse::parse_args;
 use tp2::services::company::process::process;
 
+/// Entry point for the company service
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
     let cli = parse_args()?;

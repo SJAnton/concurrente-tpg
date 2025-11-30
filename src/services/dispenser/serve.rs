@@ -7,6 +7,7 @@ use crate::services::common::{
 const PRICE: f32 = 4.14;
 const CURRENCY: &str = "USD";
 
+/// Serves a connected driver, processing FillRequest messages and responding with FillResponse
 pub async fn serve_client(service_station: &mut TcpStreamPool, driver: TcpStream) {
     let mut frame = MessageFramed::new(driver);
     if let Ok(msg) = frame.receive().await {
@@ -31,6 +32,7 @@ pub async fn serve_client(service_station: &mut TcpStreamPool, driver: TcpStream
     }
 }
 
+/// Processes a FillRequest by sending a FillResponse to the service station
 async fn process_fillup(
     card_id: u32,
     liters: f32,

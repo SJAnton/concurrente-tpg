@@ -1,9 +1,11 @@
+/// Command line arguments structure for the service station.
 pub struct Cli {
     pub port: u16,
     pub name: String,
     pub hubs: String,
 }
 
+/// Parses command line arguments for the service station.
 pub fn parse_args() -> Result<Cli, Box<dyn std::error::Error>> {
     let mut port = None;
     let mut name = None;

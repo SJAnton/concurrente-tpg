@@ -8,11 +8,6 @@ pub type Id = u32;
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
 #[serde(tag = "type", content = "data")]
 pub enum Message {
-    // Health
-    Health,
-    HealthAck,
-
-    // Dispenser/driver actions
     FillRequest {
         card_id: u32,
         amount: f32,
@@ -50,6 +45,7 @@ pub enum Message {
     },
 }
 
+/// Messages used in the two-phase commit protocol
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
 #[serde(tag = "type", content = "data")]
 pub enum Transaction {
@@ -59,6 +55,7 @@ pub enum Transaction {
     Commit,
 }
 
+/// Messages used in the ring-based leader election protocol
 #[derive(serde::Serialize, serde::Deserialize, Debug)]
 pub enum RingMessage {
     Election {

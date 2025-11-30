@@ -11,6 +11,7 @@ use crate::services::{
     service_station::{process::forward_to_hub, wal::SharedMessageQueue},
 };
 
+/// Builds a FillResponse message based on the provided parameters
 fn build_response_message(
     card_id: Id,
     price: Option<f32>,
@@ -28,6 +29,7 @@ fn build_response_message(
     }
 }
 
+/// Sends a message to the connected client
 async fn send_message_to_client(message_framed: &mut MessageFramed, response: &Message) {
     message_framed
         .send(response)
@@ -35,6 +37,7 @@ async fn send_message_to_client(message_framed: &mut MessageFramed, response: &M
         .unwrap_or_else(|e| Logger::error(format!("failed to send fill response: {}", e).as_str()))
 }
 
+/// Serves a connected client, processing incoming messages and forwarding them to the hub
 pub async fn serve_client(
     wal: SharedWal,
     client: TcpStream,

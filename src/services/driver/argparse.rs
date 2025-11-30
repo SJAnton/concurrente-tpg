@@ -1,5 +1,6 @@
 use std::error::Error;
 
+/// Command line arguments structure for the driver.
 #[derive(Debug)]
 pub struct Cli {
     pub dispenser_server: String,
@@ -8,6 +9,7 @@ pub struct Cli {
     pub amount: f32,
 }
 
+/// Parses command line arguments for the driver.
 pub fn parse_args(args: &[String]) -> Result<Cli, Box<dyn Error>> {
     let mut dispenser_server = None;
     let mut card_id = None;

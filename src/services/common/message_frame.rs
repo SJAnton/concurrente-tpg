@@ -17,6 +17,7 @@ impl MessageFramed {
         }
     }
 
+    /// Sends a Message over the framed connection.
     pub async fn send(&mut self, msg: &Message) -> Result<(), String> {
         let payload = serde_json::to_string(msg)
             .map_err(|e| format!("ERROR: failed to serialize message: {}", e))?;
@@ -27,6 +28,7 @@ impl MessageFramed {
             .map_err(|e| format!("ERROR: failed to write to connection: {}", e))
     }
 
+    /// Receives a Message from the framed connection.
     pub async fn receive(&mut self) -> Result<Message, String> {
         match self.framed.next().await {
             Some(Ok(bytes)) => serde_json::from_str::<Message>(&bytes)

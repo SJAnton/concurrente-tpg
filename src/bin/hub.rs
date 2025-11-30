@@ -6,6 +6,7 @@ use tp2::services::common::logger::Logger;
 use tp2::services::hub::persistence::{build_hub_from_wal, build_wal};
 use tp2::services::hub::serve::handle_connection;
 
+/// Entry point for the hub service
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
     let cli = tp2::services::hub::argparse::parse_args()?;

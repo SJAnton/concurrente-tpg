@@ -1,9 +1,11 @@
+/// Command line arguments structure for the dispenser.
 pub struct Cli {
     pub id: u64,
     pub port: u16,
     pub station_server: String,
 }
 
+/// Parses command line arguments for the dispenser.
 pub fn parse_args() -> Result<Cli, Box<dyn std::error::Error>> {
     let mut id = None;
     let mut port = None;

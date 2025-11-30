@@ -90,14 +90,17 @@ impl Wal {
         Ok(())
     }
 
+    /// Prepares a message to be committed to the WAL.
     pub fn prepare(&mut self, msg: &Message) {
         self.pending_messages.push(msg.clone());
     }
 
+    /// Clears pending messages.
     pub fn clear(&mut self) {
         self.pending_messages.clear();
     }
 
+    /// Commits the pending messages to the WAL file.
     pub async fn commit(&mut self) -> Result<(), Box<dyn Error>> {
         for msg in &self.pending_messages {
             self.append(msg).await?;
@@ -106,6 +109,7 @@ impl Wal {
         Ok(())
     }
 
+    /// Aborts the current transaction, clearing pending messages.
     pub fn abort(&mut self) {
         self.clear();
     }

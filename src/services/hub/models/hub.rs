@@ -5,6 +5,7 @@ use crate::services::{
     hub::models::{card::Card, company::Company},
 };
 
+/// Represents the data managed by the hub, including companies and their cards.
 #[derive(Debug)]
 pub struct HubData {
     pub companies: HashMap<Id, Company>,
@@ -29,6 +30,7 @@ impl HubData {
         }
     }
 
+    /// Registers a new company and returns its assigned ID.
     pub fn register_company(&mut self, name: String) -> Result<Id, String> {
         let company_id = self.next_acc_id;
         self.next_acc_id += 1;
@@ -37,6 +39,7 @@ impl HubData {
         Ok(company_id)
     }
 
+    /// Registers a new card for a given company and driver, returning the card ID.
     pub fn register_card(&mut self, company_id: Id, driver_id: Id) -> Result<Id, String> {
         let company = self
             .companies
@@ -49,6 +52,7 @@ impl HubData {
         Ok(card_id)
     }
 
+    /// Processes a fill transaction for a given card.
     pub fn process_fill(
         &mut self,
         card_id: Id,
@@ -67,11 +71,13 @@ impl HubData {
         self.companies.get_mut(company_id)
     }
 
+    /// Retrieves the balance of a specific card for a given company.
     pub fn get_card_balance(&self, company_id: Id, card_id: Id) -> Option<f32> {
         let company = self.companies.get(&company_id)?;
         Some(company.cards.get(&card_id)?.balance)
     }
 
+    /// Sets a spending limit on the company's account.
     pub fn set_account_limit(&mut self, company_id: Id, limit: f32) -> Result<(), String> {
         let company = self
             .companies
@@ -81,6 +87,7 @@ impl HubData {
         Ok(())
     }
 
+    /// Retrieves all cards associated with a given company.
     pub fn get_cards(&self, company_id: Id) -> Result<HashMap<Id, Card>, String> {
         Ok(self
             .companies
@@ -90,6 +97,7 @@ impl HubData {
             .clone())
     }
 
+    /// Retrieves the total balance of a given company.
     pub fn get_total_balance(&self, company_id: Id) -> Result<f32, String> {
         Ok(self
             .companies
@@ -98,6 +106,7 @@ impl HubData {
             .balance)
     }
 
+    /// Sets a spending limit on a specific card for a given company.
     pub fn set_card_limit(
         &mut self,
         company_id: Id,

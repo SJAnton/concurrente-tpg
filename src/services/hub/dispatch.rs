@@ -16,6 +16,7 @@ use crate::services::{
 };
 use tokio::io::{AsyncWrite, AsyncWriteExt};
 
+/// Sends a response message over a TCP stream.
 pub async fn send_response(writer: &mut (impl AsyncWrite + Unpin + Debug), message: &Message) {
     if let Ok(message_string) = serde_json::to_string(&message) {
         Logger::debug(format!("About to send {}", message_string).as_str());
@@ -31,6 +32,7 @@ pub async fn send_response(writer: &mut (impl AsyncWrite + Unpin + Debug), messa
     }
 }
 
+/// Processes an incoming message and returns an optional response message.
 pub fn process_message(hub: &mut Hub, message: &Message) -> Option<Message> {
     Logger::info(format!("processing message {:?}", message).as_str());
 
@@ -53,6 +55,7 @@ pub fn process_message(hub: &mut Hub, message: &Message) -> Option<Message> {
     }
 }
 
+/// Processes a FillProcessed message and returns the appropriate response message.
 fn process_fill_processed(
     hub: &mut Hub,
     card_id: Id,
@@ -77,6 +80,7 @@ fn process_fill_processed(
     }
 }
 
+/// Processes a company action and returns the corresponding response message.
 fn process_company_action(hub: &mut Hub, action: &Action) -> Message {
     let message = match action {
         Action::Register(name) => register(&mut hub.data, name),

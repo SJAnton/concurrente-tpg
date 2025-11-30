@@ -2,6 +2,7 @@ use super::argparse::Cli;
 use crate::services::common::{logger::Logger, messages::Message, tcpstream_pool::TcpStreamPool};
 use std::error::Error;
 
+/// Processes a FillUp action by sending a FillRequest to the dispenser server and handling the response
 pub async fn process_fillup(cli: &Cli) -> Result<(), Box<dyn Error>> {
     let liters: f32 = cli.amount;
     let mut pool: TcpStreamPool = TcpStreamPool::new(vec![cli.dispenser_server.clone()]);
@@ -16,6 +17,7 @@ pub async fn process_fillup(cli: &Cli) -> Result<(), Box<dyn Error>> {
     show_response(&msg)
 }
 
+/// Displays the response message to the user
 fn show_response(msg: &Message) -> Result<(), Box<dyn Error>> {
     match msg {
         Message::FillProcessed {

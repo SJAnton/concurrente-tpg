@@ -1,5 +1,6 @@
 use crate::services::common::{logger::Logger, messages::Id};
 
+/// Command-line interface configuration for the Hub service.
 pub struct Cli {
     pub id: Id,
     pub port: u16,
@@ -7,6 +8,7 @@ pub struct Cli {
     pub hubs: Vec<String>,
 }
 
+/// Parses command-line arguments and returns a Cli struct.
 pub fn parse_args() -> Result<Cli, Box<dyn std::error::Error>> {
     let mut id = None;
     let mut port = None;

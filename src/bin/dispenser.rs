@@ -6,6 +6,7 @@ use tp2::services::{
     dispenser::{argparse::parse_args, serve::serve_client},
 };
 
+/// Entry point for the dispenser service
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
     let cli = parse_args()?;

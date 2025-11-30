@@ -6,6 +6,7 @@ use crate::services::{
     service_station::wal::SharedMessageQueue,
 };
 
+/// Retry loop that attempts to resend messages in the queue to the hub
 pub async fn retry_loop(
     wal: Arc<Wal>,
     q: SharedMessageQueue,

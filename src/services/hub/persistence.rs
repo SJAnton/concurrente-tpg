@@ -10,6 +10,7 @@ use crate::services::{
     hub::{argparse::Cli, dispatch::process_message, entity::Hub},
 };
 
+/// Builds a WAL instance for the hub based on CLI parameters.
 pub fn build_wal(cli: &Cli) -> Wal {
     Wal::new(format!(
         "hub_{}_{}_wal.jsonl",
@@ -18,6 +19,7 @@ pub fn build_wal(cli: &Cli) -> Wal {
     ))
 }
 
+/// Reconstructs the Hub state from the WAL file.
 pub async fn build_hub_from_wal(
     wal: &Wal,
     hub_id: Id,
@@ -49,6 +51,7 @@ pub fn does_message_need_commit(message: &Message) -> bool {
     )
 }
 
+/// Writes a message to the WAL if it requires committing.
 pub async fn write_message_to_wal(wal: SharedWal, message: &Message) -> Result<(), Box<dyn Error>> {
     if does_message_need_commit(message) {
         wal.lock().await.append(message).await?;

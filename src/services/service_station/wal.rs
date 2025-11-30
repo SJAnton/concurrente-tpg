@@ -10,6 +10,7 @@ pub const WAL_PATH: &str = "service_station_wal.jsonl";
 
 pub type SharedMessageQueue = Arc<AsyncMutex<Vec<Message>>>;
 
+/// Starts the WAL loader which loads messages from the WAL and starts the retry loop
 pub async fn start_wal_loader(
     wal: &Wal,
     pool: TcpStreamPool,
