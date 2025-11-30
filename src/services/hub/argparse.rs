@@ -1,4 +1,4 @@
-use crate::services::{common::logger::Logger, hub::entities::Id};
+use crate::services::common::{logger::Logger, messages::Id};
 
 pub struct Cli {
     pub id: Id,

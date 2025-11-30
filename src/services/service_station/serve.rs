@@ -2,10 +2,12 @@ use tokio::net::TcpStream;
 
 use crate::services::{
     common::{
-        logger::Logger, message_frame::MessageFramed, messages::Message,
-        tcpstream_pool::TcpStreamPool, wal::SharedWal,
+        logger::Logger,
+        message_frame::MessageFramed,
+        messages::{Id, Message},
+        tcpstream_pool::TcpStreamPool,
+        wal::SharedWal,
     },
-    hub::entities::Id,
     service_station::{process::forward_to_hub, wal::SharedMessageQueue},
 };
 

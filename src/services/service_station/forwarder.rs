@@ -2,7 +2,7 @@ use std::sync::Arc;
 use tokio::sync::Mutex as AsyncMutex;
 
 use crate::services::{
-    common::{logger::Logger, tcpstream_pool::TcpStreamPool, wal::Wal},
+    common::{logger::Logger, messages::Message, tcpstream_pool::TcpStreamPool, wal::Wal},
     service_station::wal::SharedMessageQueue,
 };
 
@@ -18,6 +18,8 @@ pub async fn retry_loop(
             while i < guard.len() {
                 if let Some(msg) = guard.get(i)
                     && pool.lock().await.send_message(msg).await.is_ok()
+                    && let Ok(msg) = pool.lock().await.receive_message().await
+                    && !matches!(msg, Message::Unprocessed { .. })
                 {
                     Logger::info(format!("Message sent {:?}", msg).as_str());
                     guard.remove(i);

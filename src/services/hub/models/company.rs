@@ -1,0 +1,67 @@
+use std::collections::HashMap;
+
+use crate::services::{common::messages::Id, hub::models::card::Card};
+
+#[derive(Debug, Clone)]
+pub struct Company {
+    pub name: String,
+    pub company_id: Id,
+    pub cards: HashMap<Id, Card>,
+    pub balance: f32,
+    pub limit: Option<f32>,
+}
+
+impl Company {
+    pub fn new(company_id: Id, name: String) -> Self {
+        Company {
+            company_id,
+            name,
+            cards: HashMap::new(),
+            balance: 0.0,
+            limit: None,
+        }
+    }
+
+    pub fn add_card(&mut self, card_id: Id, driver_id: Id) {
+        self.cards.insert(
+            card_id,
+            Card {
+                card_id,
+                driver_id,
+                balance: 0.0,
+                limit: None,
+            },
+        );
+    }
+
+    pub fn get_card(&self, card_id: Id) -> Option<&Card> {
+        self.cards.get(&card_id)
+    }
+
+    pub fn set_limit(&mut self, limit: f32) {
+        self.limit = Some(limit);
+    }
+
+    pub fn check_limit(&self, amount: f32) -> bool {
+        match self.limit {
+            None => true,
+            Some(limit) => limit - self.balance >= amount,
+        }
+    }
+
+    pub fn register_fill(&mut self, card_id: &Id, amount: f32) -> Result<(), String> {
+        if !self.check_limit(amount) {
+            return Err("Company limit exceeded".to_string());
+        }
+        let card = self
+            .cards
+            .get_mut(card_id)
+            .ok_or("Card not fount".to_string())?;
+        if !card.check_limit(amount) {
+            return Err("Card limit exceeded".to_string());
+        }
+        self.balance += amount;
+        card.register_fill(amount)?;
+        Ok(())
+    }
+}

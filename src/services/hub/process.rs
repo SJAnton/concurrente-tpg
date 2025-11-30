@@ -1,14 +1,20 @@
-use crate::services::common::messages::Message;
-use crate::services::hub::entities::{Hub, Id};
+use crate::services::{
+    common::messages::{Id, Message},
+    hub::models::hub::HubData,
+};
 
-pub fn register(hub: &mut Hub, name: &str) -> Result<Message, String> {
+pub fn register(hub: &mut HubData, name: &str) -> Result<Message, String> {
     let company_id = hub.register_company(name.to_string())?;
     Ok(Message::CompanyResponseSuccess {
         data: format!("Company registered {} with ID {}\n", name, company_id),
     })
 }
 
-pub fn request_new_card(hub: &mut Hub, company_id: Id, driver_id: Id) -> Result<Message, String> {
+pub fn request_new_card(
+    hub: &mut HubData,
+    company_id: Id,
+    driver_id: Id,
+) -> Result<Message, String> {
     let card_id = hub.register_card(company_id, driver_id)?;
 
     Ok(Message::CompanyResponseSuccess {
@@ -19,7 +25,7 @@ pub fn request_new_card(hub: &mut Hub, company_id: Id, driver_id: Id) -> Result<
     })
 }
 
-pub fn get_card_balance(hub: &mut Hub, company_id: Id, card_id: Id) -> Result<Message, String> {
+pub fn get_card_balance(hub: &mut HubData, company_id: Id, card_id: Id) -> Result<Message, String> {
     let balance = hub
         .get_card_balance(company_id, card_id)
         .ok_or("Card or company does not exist")?;
@@ -29,7 +35,7 @@ pub fn get_card_balance(hub: &mut Hub, company_id: Id, card_id: Id) -> Result<Me
     })
 }
 
-pub fn set_account_limit(hub: &mut Hub, company_id: Id, limit: f32) -> Result<Message, String> {
+pub fn set_account_limit(hub: &mut HubData, company_id: Id, limit: f32) -> Result<Message, String> {
     hub.set_account_limit(company_id, limit)?;
 
     Ok(Message::CompanyResponseSuccess {
@@ -37,14 +43,14 @@ pub fn set_account_limit(hub: &mut Hub, company_id: Id, limit: f32) -> Result<Me
     })
 }
 
-pub fn get_cards(hub: &mut Hub, company_id: Id) -> Result<Message, String> {
+pub fn get_cards(hub: &mut HubData, company_id: Id) -> Result<Message, String> {
     let cards = hub.get_cards(company_id)?;
     Ok(Message::CompanyResponseSuccess {
         data: format!("Cards: {:?}\n", cards),
     })
 }
 
-pub fn get_total_balance(hub: &mut Hub, company_id: Id) -> Result<Message, String> {
+pub fn get_total_balance(hub: &mut HubData, company_id: Id) -> Result<Message, String> {
     let total_balance = hub.get_total_balance(company_id)?;
     Ok(Message::CompanyResponseSuccess {
         data: format!("Total balance: {}\n", total_balance),
@@ -52,7 +58,7 @@ pub fn get_total_balance(hub: &mut Hub, company_id: Id) -> Result<Message, Strin
 }
 
 pub fn set_card_limit(
-    hub: &mut Hub,
+    hub: &mut HubData,
     company_id: Id,
     card_id: Id,
     limit: f32,
@@ -66,12 +72,11 @@ pub fn set_card_limit(
 
 #[cfg(test)]
 mod tests {
-    use crate::services::hub::entities::Hub;
 
     use super::*;
 
-    fn setup_test_environment() -> Hub {
-        Hub::default()
+    fn setup_test_environment() -> HubData {
+        HubData::new()
     }
 
     #[test]

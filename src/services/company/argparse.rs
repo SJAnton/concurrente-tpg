@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use std::error::Error;
 
-use crate::services::hub::entities::Id;
+use crate::services::common::messages::Id;
 
 #[derive(Debug)]
 pub struct Cli {

@@ -3,15 +3,11 @@ use std::error::Error;
 use crate::services::{
     common::{
         logger::Logger,
-        messages::Message,
+        messages::{Id, Message},
         wal::{SharedWal, Wal},
     },
     company::argparse::Action,
-    hub::{
-        argparse::Cli,
-        dispatch::read_message,
-        entities::{Hub, Id},
-    },
+    hub::{argparse::Cli, dispatch::process_message, entity::Hub},
 };
 
 pub fn build_wal(cli: &Cli) -> Wal {
@@ -31,7 +27,7 @@ pub async fn build_hub_from_wal(
     let mut hub = Hub::new(hub_id, addr.to_string(), hubs);
     let messages = wal.load().await?;
     for message in messages {
-        if read_message(&mut hub, &message).is_none() {
+        if process_message(&mut hub, &message).is_none() {
             Logger::warn(format!("Could not process message {:?}", message).as_str());
         }
     }
