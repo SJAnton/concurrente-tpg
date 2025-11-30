@@ -24,6 +24,7 @@ fn build_response_message(
         amount,
         total: price.zip(amount).map(|(p, a)| p * a),
         currency,
+        is_async: false,
     }
 }
 

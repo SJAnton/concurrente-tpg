@@ -24,6 +24,7 @@ fn show_response(msg: &Message) -> Result<(), Box<dyn Error>> {
             amount,
             total,
             currency,
+            is_async: _,
         } => {
             Logger::info(
                 format!(

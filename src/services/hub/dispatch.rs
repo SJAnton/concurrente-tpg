@@ -35,10 +35,15 @@ pub fn process_message(hub: &mut Hub, message: &Message) -> Option<Message> {
     Logger::info(format!("processing message {:?}", message).as_str());
 
     match message {
-        Message::FillProcessed { card_id, total, .. } => {
+        Message::FillProcessed {
+            card_id,
+            total,
+            is_async,
+            ..
+        } => {
             Logger::info(format!("It's a fill process {:?}", message).as_str());
 
-            Some(process_fill_processed(hub, *card_id, *total))
+            Some(process_fill_processed(hub, *card_id, *total, *is_async))
         }
         Message::CompanyRequest { action, .. } => Some(process_company_action(hub, action)),
         _ => {
@@ -48,9 +53,20 @@ pub fn process_message(hub: &mut Hub, message: &Message) -> Option<Message> {
     }
 }
 
-fn process_fill_processed(hub: &mut Hub, card_id: Id, total: Option<f32>) -> Message {
+fn process_fill_processed(
+    hub: &mut Hub,
+    card_id: Id,
+    total: Option<f32>,
+    is_async: bool,
+) -> Message {
     if let Some(total) = total {
-        match hub.data.process_fill(card_id, total) {
+        // If it's async, the service station already processed the fill request
+        // without checking limits.
+        // This is an edge case when service station can't communicate with the
+        // hub but still needs to work.
+        // The company should know that there could eventually be limit issues.
+        let check_limit = !is_async;
+        match hub.data.process_fill(card_id, total, check_limit) {
             Ok(_) => Message::FillResponseSuccess,
             Err(reason) => Message::FillResponseError { reason },
         }

@@ -23,6 +23,21 @@ pub struct HubConsensus {
     hubs: Vec<String>,
     hubs_streams: HashMap<String, TcpStream>,
 }
+
+async fn send_message_stream(
+    stream: &mut TcpStream,
+    msg: &Transaction,
+) -> Result<(), Box<dyn Error>> {
+    let string =
+        serde_json::to_string(msg).map_err(|e| format!("Could not parse message {:?}", e))?;
+    timeout(
+        TIMEOUT,
+        stream.write_all(format!("{}\n", string).as_bytes()),
+    )
+    .await??;
+    Ok(())
+}
+
 impl HubConsensus {
     pub fn new(hubs: Vec<String>) -> Self {
         Self {
@@ -35,17 +50,17 @@ impl HubConsensus {
         logger::Logger::debug("Broadcasting message to all nodes in the ring...");
         for hub_address in self.hubs.clone() {
             let stream = self.get_hub_stream(&hub_address).await?;
-            let string = serde_json::to_string(msg)
-                .map_err(|e| format!("Could not parse message {:?}", e))?;
-            timeout(
-                TIMEOUT,
-                stream.write_all(format!("{}\n", string).as_bytes()),
-            )
-            .await?
-            .map_err(|e| format!("Could not send message to {}: {}", hub_address, e))?;
-            logger::Logger::debug(
-                format!("Message broadcasted to node at {:?}", hub_address).as_str(),
-            );
+            if let Err(e) = send_message_stream(stream, msg).await {
+                logger::Logger::error(
+                    format!("Could not send message to {}: {}", hub_address, e).as_str(),
+                );
+                self.reset_hub_stream(&hub_address);
+                return Err(e);
+            } else {
+                logger::Logger::debug(
+                    format!("Message sent to node at {:?}", hub_address).as_str(),
+                );
+            }
         }
         Ok(())
     }

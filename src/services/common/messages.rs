@@ -29,6 +29,7 @@ pub enum Message {
         amount: Option<f32>,
         total: Option<f32>,
         currency: Option<String>,
+        is_async: bool,
     },
     FillResponseSuccess,
     FillResponseError {

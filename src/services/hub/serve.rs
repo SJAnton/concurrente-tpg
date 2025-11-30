@@ -160,7 +160,7 @@ async fn handle_election_message(
     writer: &mut (impl AsyncWrite + Unpin + Debug),
 ) -> Result<(), Box<dyn Error>> {
     if matches!(ring_msg, RingMessage::Ping) {
-        Logger::debug(format!("Received ping from {:?}", writer).as_str());
+        // Logger::debug(format!("Received ping from {:?}", writer).as_str());
         writer
             .write_all(format!("{}\n", serde_json::to_string(&RingMessage::Pong)?).as_bytes())
             .await?;

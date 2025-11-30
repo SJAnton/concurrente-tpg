@@ -58,14 +58,14 @@ impl HubLeaderElection {
                         && let Ok(response) = serde_json::from_str::<RingMessage>(&line)
                         && let RingMessage::Pong = response
                     {
-                        Logger::debug("Received Pong from leader");
+                        // Logger::debug("Received Pong from leader");
                         is_alive = true;
                     } else {
                         Logger::warn("Did not receive Pong from leader '{buf}'");
                     }
                 }
 
-                Logger::debug("Ping sent to leader");
+                // Logger::debug("Ping sent to leader");
             }
             if !is_alive {
                 self.reset_hub_stream(leader_addr);

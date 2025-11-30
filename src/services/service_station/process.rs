@@ -12,30 +12,44 @@ pub async fn forward_to_hub(
 ) -> Result<Message, String> {
     wal.append(&msg).await?;
 
-    {
-        let mut guard = q.lock().await;
-        guard.push(msg.clone());
-        if let Err(e) = wal.rewrite(&guard).await {
-            Logger::error(format!("failed to rewrite wal after push: {}", e).as_str());
-        }
+    let mut queue = q.lock().await;
+    let message = msg.clone();
+    let queued_message = match message {
+        Message::FillProcessed {
+            is_async: _,
+            card_id,
+            price,
+            amount,
+            total,
+            currency,
+        } => Message::FillProcessed {
+            is_async: true,
+            card_id,
+            price,
+            amount,
+            total,
+            currency,
+        },
+        _ => message,
+    };
+    queue.push(queued_message.clone());
+    if let Err(e) = wal.rewrite(&queue).await {
+        Logger::error(format!("failed to rewrite wal after push: {}", e).as_str());
     }
 
     pool.send_message(&msg).await?;
-    let message = pool.receive_message().await?;
-    Logger::debug(format!("Response from hub: {:?}", message).as_str());
-    if let Message::Unprocessed { reason } = message {
+    let response_message = pool.receive_message().await?;
+    Logger::debug(format!("Response from hub: {:?}", response_message).as_str());
+    if let Message::Unprocessed { reason } = response_message {
         Logger::warn(format!("Hub could not process message: {}", reason).as_str());
         return Err("Unprocessed message".to_string());
     }
     Logger::debug("Forwarded to hub");
-    {
-        let mut guard = q.lock().await;
-        if let Some(pos) = guard.iter().position(|m| m == &msg) {
-            guard.remove(pos);
-            if let Err(e) = wal.rewrite(&guard).await {
-                Logger::error(format!("failed to rewrite wal after remove: {}", e).as_str());
-            }
+    if let Some(pos) = queue.iter().position(|m| m == &queued_message) {
+        queue.remove(pos);
+        if let Err(e) = wal.rewrite(&queue).await {
+            Logger::error(format!("failed to rewrite wal after remove: {}", e).as_str());
         }
     }
-    Ok(message)
+    Ok(response_message)
 }

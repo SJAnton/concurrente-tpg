@@ -49,15 +49,20 @@ impl Company {
         }
     }
 
-    pub fn register_fill(&mut self, card_id: &Id, amount: f32) -> Result<(), String> {
-        if !self.check_limit(amount) {
+    pub fn register_fill(
+        &mut self,
+        card_id: &Id,
+        amount: f32,
+        check_limit: bool,
+    ) -> Result<(), String> {
+        if check_limit && !self.check_limit(amount) {
             return Err("Company limit exceeded".to_string());
         }
         let card = self
             .cards
             .get_mut(card_id)
             .ok_or("Card not fount".to_string())?;
-        if !card.check_limit(amount) {
+        if check_limit && !card.check_limit(amount) {
             return Err("Card limit exceeded".to_string());
         }
         self.balance += amount;

@@ -260,8 +260,8 @@ mod tests {
         let _ = request_new_card(&mut hub, 1, 123);
         let _ = request_new_card(&mut hub, 1, 456);
 
-        let _ = &mut hub.process_fill(1, 100.0);
-        let _ = &mut hub.process_fill(2, 100.0);
+        let _ = &mut hub.process_fill(1, 100.0, true);
+        let _ = &mut hub.process_fill(2, 100.0, true);
 
         // Get total balance
         let _ = get_total_balance(&mut hub, 1);
@@ -270,6 +270,48 @@ mod tests {
         let company = company_data.get(&1).unwrap();
         let total: f32 = company.cards.values().map(|c| c.balance).sum();
         assert_eq!(total, 200.0);
+    }
+
+    #[test]
+    fn test_when_limit_is_exceded_the_balance_is_unchanged() {
+        let mut hub = setup_test_environment();
+
+        // Register company
+        let _ = register(&mut hub, "TestCompany");
+
+        // Request cards and manually set balances for testing
+        let _ = request_new_card(&mut hub, 1, 123);
+        let _ = set_account_limit(&mut hub, 1, 30.0);
+        let _ = &mut hub.process_fill(1, 100.0, true);
+
+        // Get total balance
+        let _ = get_total_balance(&mut hub, 1);
+
+        let company_data = &mut hub.companies.clone();
+        let company = company_data.get(&1).unwrap();
+        let total: f32 = company.cards.values().map(|c| c.balance).sum();
+        assert_eq!(total, 0.0);
+    }
+
+    #[test]
+    fn test_when_limit_is_exceded_but_not_checking_the_limit_the_balance_is_changed() {
+        let mut hub = setup_test_environment();
+
+        // Register company
+        let _ = register(&mut hub, "TestCompany");
+
+        // Request cards and manually set balances for testing
+        let _ = request_new_card(&mut hub, 1, 123);
+        let _ = set_account_limit(&mut hub, 1, 30.0);
+        let _ = &mut hub.process_fill(1, 100.0, false);
+
+        // Get total balance
+        let _ = get_total_balance(&mut hub, 1);
+
+        let company_data = &mut hub.companies.clone();
+        let company = company_data.get(&1).unwrap();
+        let total: f32 = company.cards.values().map(|c| c.balance).sum();
+        assert_eq!(total, 100.0);
     }
 
     #[test]

@@ -49,11 +49,16 @@ impl HubData {
         Ok(card_id)
     }
 
-    pub fn process_fill(&mut self, card_id: Id, total: f32) -> Result<(), String> {
+    pub fn process_fill(
+        &mut self,
+        card_id: Id,
+        total: f32,
+        check_limit: bool,
+    ) -> Result<(), String> {
         let company = self
             .get_company_from_card_id(&card_id)
             .ok_or("Card not found")?;
-        company.register_fill(&card_id, total)?;
+        company.register_fill(&card_id, total, check_limit)?;
         Ok(())
     }
 
