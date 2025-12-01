@@ -5,7 +5,7 @@ use tp2::services::company::argparse::parse_args;
 use tp2::services::company::process::process;
 
 /// Entry point for the company service
-#[tokio::main]
+#[actix_rt::main]
 async fn main() -> Result<(), Box<dyn Error>> {
     let cli = parse_args()?;
     Logger::debug(format!("Actions: {:#?}", cli.action).as_str());

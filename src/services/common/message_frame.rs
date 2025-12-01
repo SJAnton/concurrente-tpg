@@ -7,7 +7,7 @@ use crate::services::common::messages::Message;
 
 /// Struct to send and receive serialized Messages.
 pub struct MessageFramed {
-    framed: Framed<TcpStream, LinesCodec>,
+    pub framed: Framed<TcpStream, LinesCodec>,
 }
 
 impl MessageFramed {
