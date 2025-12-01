@@ -1,3 +1,6 @@
+//! # Hub module
+//! This module contains the `HubData` struct and its methods.
+
 use std::collections::HashMap;
 
 use crate::services::{
@@ -6,6 +9,10 @@ use crate::services::{
 };
 
 /// Represents the data managed by the hub, including companies and their cards.
+/// - companies: all of the companies registered in the hub.
+/// - next_acc_id: identification number for the next account to be registered.
+/// - next_card_id: identification number for the next card to be registered.
+/// - card_company_mapping: map that links a card to its company.
 #[derive(Debug)]
 pub struct HubData {
     pub companies: HashMap<Id, Company>,
@@ -21,6 +28,7 @@ impl Default for HubData {
 }
 
 impl HubData {
+    /// Creates a new `HubData`.
     pub fn new() -> Self {
         HubData {
             companies: HashMap::new(),
@@ -66,6 +74,7 @@ impl HubData {
         Ok(())
     }
 
+    /// Gets the company that owns a specific card.
     fn get_company_from_card_id(&mut self, card_id: &Id) -> Option<&mut Company> {
         let company_id = self.card_company_mapping.get(card_id)?;
         self.companies.get_mut(company_id)

@@ -1,3 +1,7 @@
+//! # Leader election module
+//! This module contains everything related to the leader election,
+//! implemented by making use of the ring algorithm.
+
 use std::collections::{HashMap, hash_map::Entry};
 
 use tokio::{
@@ -10,6 +14,15 @@ use crate::services::common::{
     messages::{Id, RingMessage},
 };
 
+/// Struct containing everything needed for the election process.
+/// - id: the hub's identification number.
+/// - addr: the hub's address.
+/// - hubs: contains the address for all the other hubs in the ring.
+/// - hubs_streams: contains the `TcpStream` with other hubs.
+/// - in_election: indicates whether the hub is in election mode or not.
+/// - leader_addr: the current leader's address.
+/// - leader_stream: the current leader's `TcpStream`.
+/// - is_leader: indicates whether the hub is the current leader or not.
 #[derive(Debug)]
 pub struct HubLeaderElection {
     id: Id,
@@ -23,6 +36,7 @@ pub struct HubLeaderElection {
 }
 
 impl HubLeaderElection {
+    /// Creates a new `HubLeaderElection`.
     pub fn new(id: Id, addr: String, hubs: Vec<String>) -> Self {
         HubLeaderElection {
             id,
@@ -36,10 +50,13 @@ impl HubLeaderElection {
         }
     }
 
+    /// Resets a given hub's stream by removing it out of the `hubs_streams` HashMap.
     pub fn reset_hub_stream(&mut self, addr: &String) {
         self.hubs_streams.remove(addr);
     }
 
+    /// Checks whether the current leader is alive by getting its stream
+    /// and sending a `RingMessage::Ping` message.
     async fn is_leader_alive(&mut self) -> bool {
         let mut is_alive = false;
         if let Some(leader_addr) = &self.leader_addr.clone() {
@@ -74,6 +91,7 @@ impl HubLeaderElection {
         is_alive
     }
 
+    /// Sends a `RingMessage` to another hub.
     async fn send_message(&mut self, addr: &String, msg: &RingMessage) -> Result<(), String> {
         let stream = self.get_hub_stream(addr).await?;
         let string =
@@ -86,6 +104,7 @@ impl HubLeaderElection {
         Ok(())
     }
 
+    /// Gets another hub's stream from its address.
     async fn get_hub_stream(&mut self, addr: &String) -> Result<&mut TcpStream, String> {
         if let Entry::Vacant(entry) = self.hubs_streams.entry(addr.clone()) {
             let stream = TcpStream::connect(addr)
@@ -98,6 +117,7 @@ impl HubLeaderElection {
             .ok_or(format!("Could not get a connection to {}", addr))
     }
 
+    /// Gets the leader's stream.
     pub async fn get_leader_stream(&mut self) -> Result<&mut TcpStream, String> {
         self.ping_leader().await?;
         if self.leader_stream.is_none() {
@@ -114,6 +134,8 @@ impl HubLeaderElection {
             .ok_or("Could not connect to leader".to_string())
     }
 
+    /// Pings the leader and writes to the log whether it's active or not.
+    /// If the leader is not active, it starts the election algorithm.
     pub async fn ping_leader(&mut self) -> Result<(), String> {
         if self.in_election || self.is_leader {
             return Ok(());
@@ -140,10 +162,13 @@ impl HubLeaderElection {
         Ok(())
     }
 
+    /// Resets the leader's stream back to None.
     pub fn reset_leader_stream(&mut self) {
         self.leader_stream = None
     }
 
+    /// Handles the type of `RingMessage` received
+    /// and does the corresponding operation.
     pub async fn handle_leader_election(&mut self, msg: RingMessage) {
         match msg {
             RingMessage::Election {
@@ -223,6 +248,7 @@ impl HubLeaderElection {
         }
     }
 
+    /// Sends a `RingMessage` to the next hub in the ring.
     async fn send_to_successor(&mut self, msg: RingMessage) -> bool {
         let mut found_successor = false;
         for addr in self.hubs.clone() {
@@ -240,6 +266,8 @@ impl HubLeaderElection {
         found_successor
     }
 
+    /// Gets the current leader by sending a `RingMessage::RequestLeader`
+    /// message to its succesor.
     pub async fn get_leader(&mut self) {
         Logger::info("Sending message to successor to get the leader's IP address...");
         let found_successor = self
@@ -254,6 +282,9 @@ impl HubLeaderElection {
         self.start_leader_election().await;
     }
 
+    /// Starts the ring leader election algorithm by sending the
+    /// `RingMessage::Election` message to the succesor or becoming the
+    /// leader itself it none of the other hubs in the ring are active.
     async fn start_leader_election(&mut self) {
         if self.in_election {
             return;

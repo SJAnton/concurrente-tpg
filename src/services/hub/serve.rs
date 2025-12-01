@@ -1,3 +1,7 @@
+//! # Serve module
+//! This module is in charge of the communication between the hub and
+//! other hubs, companies and service stations.
+
 use std::error::Error;
 use std::fmt::Debug;
 use std::net::SocketAddr;
@@ -11,6 +15,11 @@ use crate::services::hub::dispatch::{process_message, send_response};
 use crate::services::hub::entity::{Hub, SharedHub};
 use crate::services::hub::persistence::does_message_need_commit;
 
+/// Main loop for the TCP connection.
+///
+/// Receives messages by reading from the TcpStream and calls the
+/// processing function `handle_message`. Closes the connection if the
+/// peer disconnects or a read error occurs.
 pub async fn handle_connection(
     mut socket: TcpStream,
     peer_addr: SocketAddr,
@@ -49,6 +58,8 @@ pub async fn handle_connection(
     }
 }
 
+/// Forwards a `Message` to the leader of the ring. If the forwarding fails,
+/// the leader stream is reset and a `Message::Unprocessed` is returned.
 async fn forward_message_to_leader(
     hub: &mut Hub,
     writer: &mut (impl AsyncWrite + Unpin),
@@ -75,6 +86,8 @@ async fn forward_message_to_leader(
     Ok(())
 }
 
+/// Processes the `Message` as the leader, using the two-phase
+/// commit algorithm (2PC) if it requires WAL persistence.
 async fn process_message_as_leader(
     hub: &mut Hub,
     wal: SharedWal,
@@ -118,6 +131,8 @@ async fn process_message_as_leader(
     }
 }
 
+/// Manages the unavailability of the hub in election mode by
+/// writing to the log that the message could not be processed.
 async fn process_message_during_election(
     writer: &mut (impl AsyncWrite + Unpin + Debug),
     msg: &Message,
@@ -137,6 +152,8 @@ async fn process_message_during_election(
     Ok(())
 }
 
+/// Handles a `Message` by calling its processing function,
+/// as well as pinging the leader to check if it's active.
 async fn handle_request_message(
     hub: &mut Hub,
     wal: SharedWal,
@@ -154,6 +171,8 @@ async fn handle_request_message(
     Ok(())
 }
 
+/// Handles a `RingMessage::Election` message by calling its processing function.
+/// If it receives a `RingMessage::Ping` message, it responds with a `RingMessage::Pong`.
 async fn handle_election_message(
     hub: SharedHub,
     ring_msg: RingMessage,
@@ -174,6 +193,8 @@ async fn handle_election_message(
     Ok(())
 }
 
+/// Handles a `Transaction` message by checking its kind
+/// and calling the corresponding processing function.
 async fn handle_transaction_message(
     wal: SharedWal,
     writer: &mut (impl AsyncWrite + Unpin + Debug),
@@ -207,6 +228,8 @@ async fn handle_transaction_message(
     Ok(())
 }
 
+/// Checks whether the message received is a `Message`, `RingMessage`
+/// or `Transaction`, and calls the corresponding handling function.
 async fn handle_message(
     hub: SharedHub,
     wal: SharedWal,

@@ -1,8 +1,16 @@
+//! # Company module
+//! This module contains the `Company` struct and its methods.
+
 use std::collections::HashMap;
 
 use crate::services::{common::messages::Id, hub::models::card::Card};
 
 /// Represents a company that manages multiple cards and their transactions.
+/// - name: the company's name.
+/// - company_id: identification number of the company.
+/// - cards: all of the cards emitted for the company.
+/// - balance: the company's total balance.
+/// - limit: the value which the cards belonging to the company cannot surpass.
 #[derive(Debug, Clone)]
 pub struct Company {
     pub name: String,
@@ -13,6 +21,7 @@ pub struct Company {
 }
 
 impl Company {
+    /// Creates a new `Company`.
     pub fn new(company_id: Id, name: String) -> Self {
         Company {
             company_id,

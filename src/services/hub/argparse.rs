@@ -1,6 +1,14 @@
+//! # Argument parsing module
+//! This module contains the argument parsing function
+//! and the struct `Cli`, composed of the values it returns.
+
 use crate::services::common::{logger::Logger, messages::Id};
 
-/// Command-line interface configuration for the Hub service.
+/// Command-line interface configuration for the `Hub` service.
+/// - id: the hub's identification number.
+/// - port: the port number that is going to be used by the hub.
+/// - name: the hub's name.
+/// - hubs: the IP and ports belonging to the other hubs that are members of the same ring.
 pub struct Cli {
     pub id: Id,
     pub port: u16,
@@ -8,7 +16,7 @@ pub struct Cli {
     pub hubs: Vec<String>,
 }
 
-/// Parses command-line arguments and returns a Cli struct.
+/// Parses command-line arguments and returns a `Cli` struct.
 pub fn parse_args() -> Result<Cli, Box<dyn std::error::Error>> {
     let mut id = None;
     let mut port = None;

@@ -1,9 +1,17 @@
+//! # Argument parsing module
+//! This module contains the argument parsing function
+//! and the struct `Cli`, composed of the values it returns.
+
 use serde::{Deserialize, Serialize};
 
 use std::error::Error;
 
 use crate::services::common::messages::Id;
 
+/// Command-line interface configuration for the `Company` service.
+/// - server: the hub's address.
+/// - company_id: identification number of the company.
+/// - action: the action to be done in the hub.
 #[derive(Debug)]
 pub struct Cli {
     pub server: String,
@@ -12,6 +20,7 @@ pub struct Cli {
     pub action: Action,
 }
 
+/// Enum containing all of the types an `Action` can be.
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
 #[serde(tag = "type", content = "data")]
 pub enum Action {
@@ -41,6 +50,7 @@ pub enum Action {
     },
 }
 
+/// Returns an `Action` made from the action written as an argument.
 fn get_actions(
     company_id: Option<Id>,
     action: String,
@@ -95,6 +105,7 @@ fn get_actions(
     }
 }
 
+/// Parses command-line arguments and returns a `Cli` struct.
 pub fn parse_args() -> Result<Cli, Box<dyn Error>> {
     let mut server = None;
     let mut company_id = None;

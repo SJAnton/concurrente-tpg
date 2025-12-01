@@ -1,3 +1,7 @@
+//! # Persistence module
+//! This module's functions preserve and reconstruct the hub's state
+//! by making use of the Write-Ahead Logging (WAL) method.
+
 use std::error::Error;
 
 use crate::services::{
@@ -10,7 +14,7 @@ use crate::services::{
     hub::{argparse::Cli, dispatch::process_message, entity::Hub},
 };
 
-/// Builds a WAL instance for the hub based on CLI parameters.
+/// Builds a WAL instance for the hub based on `Cli` parameters.
 pub fn build_wal(cli: &Cli) -> Wal {
     Wal::new(format!(
         "hub_{}_{}_wal.jsonl",

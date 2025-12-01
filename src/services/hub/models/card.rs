@@ -1,6 +1,13 @@
+//! # Card module
+//! This module contains the `Card` struct and its methods.
+
 use crate::services::common::messages::Id;
 
 /// Represents a card used by drivers for transactions.
+/// - card_id: identification number of the card.
+/// - driver_id: identification number of the driver that owns the card.
+/// - balance: the card's current balance.
+/// - limit: the value which the card cannot surpass.
 #[derive(Debug, Clone, Copy)]
 pub struct Card {
     pub card_id: Id,

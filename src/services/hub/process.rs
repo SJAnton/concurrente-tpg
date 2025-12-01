@@ -1,8 +1,17 @@
+//! # Processing module
+//! This module's functions act as a wrapper by calling the underlying functions
+//! and return whether the operation was a success or not, as well as containing
+//! the test functions related to said operations.
+//!
+//! All of the wrapper functions return a `Result<Message, String>` indicating
+//! whether the operation was successful or not.
+
 use crate::services::{
     common::messages::{Id, Message},
     hub::models::hub::HubData,
 };
 
+/// Registers a new company by calling the hub's company registering function.
 pub fn register(hub: &mut HubData, name: &str) -> Result<Message, String> {
     let company_id = hub.register_company(name.to_string())?;
     Ok(Message::CompanyResponseSuccess {
@@ -10,6 +19,7 @@ pub fn register(hub: &mut HubData, name: &str) -> Result<Message, String> {
     })
 }
 
+/// Registers a new card by calling the hub's card registering function.
 pub fn request_new_card(
     hub: &mut HubData,
     company_id: Id,
@@ -25,6 +35,7 @@ pub fn request_new_card(
     })
 }
 
+/// Gets the hub's current balance by calling its function.
 pub fn get_card_balance(hub: &mut HubData, company_id: Id, card_id: Id) -> Result<Message, String> {
     let balance = hub
         .get_card_balance(company_id, card_id)
@@ -35,6 +46,7 @@ pub fn get_card_balance(hub: &mut HubData, company_id: Id, card_id: Id) -> Resul
     })
 }
 
+/// Sets an account's limit by calling its hub function.
 pub fn set_account_limit(hub: &mut HubData, company_id: Id, limit: f32) -> Result<Message, String> {
     hub.set_account_limit(company_id, limit)?;
 
@@ -43,6 +55,7 @@ pub fn set_account_limit(hub: &mut HubData, company_id: Id, limit: f32) -> Resul
     })
 }
 
+/// Gets the hub's cards by calling its hub function.
 pub fn get_cards(hub: &mut HubData, company_id: Id) -> Result<Message, String> {
     let cards = hub.get_cards(company_id)?;
     Ok(Message::CompanyResponseSuccess {
@@ -50,6 +63,7 @@ pub fn get_cards(hub: &mut HubData, company_id: Id) -> Result<Message, String> {
     })
 }
 
+/// Gets the hub's total balance by calling its hub function.
 pub fn get_total_balance(hub: &mut HubData, company_id: Id) -> Result<Message, String> {
     let total_balance = hub.get_total_balance(company_id)?;
     Ok(Message::CompanyResponseSuccess {
@@ -57,6 +71,7 @@ pub fn get_total_balance(hub: &mut HubData, company_id: Id) -> Result<Message, S
     })
 }
 
+/// Sets a card's limit by calling its hub function.
 pub fn set_card_limit(
     hub: &mut HubData,
     company_id: Id,

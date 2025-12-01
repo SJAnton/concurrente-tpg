@@ -1,3 +1,7 @@
+//! # Dispatch module
+//! This module's functions contains the logic responsible for
+//! processing `Action` and `Message` messages.
+
 use std::fmt::Debug;
 
 use crate::services::{

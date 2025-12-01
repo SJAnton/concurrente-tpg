@@ -1,3 +1,6 @@
+//! # Consensus module
+//! This module contains everything related to the consensus mechanism.
+
 use std::{
     collections::{HashMap, hash_map::Entry},
     error::Error,
@@ -43,6 +46,7 @@ async fn send_message_stream(
 }
 
 impl HubConsensus {
+    /// Creates a new `HubConsensus`.
     pub fn new(hubs: Vec<String>) -> Self {
         Self {
             hubs,

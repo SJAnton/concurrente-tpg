@@ -1,9 +1,13 @@
+//! # Processing module
+//! This module is in charge of the processing of the `Cli` struct's arguments.
+
 use crate::services::common::logger::Logger;
 use crate::services::common::message_frame::MessageFramed;
 use crate::services::common::messages::Message;
 use crate::services::company::argparse::Cli;
 use tokio::net::TcpStream;
 
+/// Sends the a `Message::CompanyRequest` with the action to the hub and awaits its response.
 pub async fn process(cli: &Cli) -> Result<(), String> {
     let stream = TcpStream::connect(&cli.server).await.map_err(|e| {
         format!(
