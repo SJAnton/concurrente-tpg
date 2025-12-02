@@ -7,11 +7,11 @@ use std::error::Error;
 use crate::services::{
     common::{
         logger::Logger,
-        messages::{Id, Message},
+        messages::Message,
         wal::{SharedWal, Wal},
     },
     company::argparse::Action,
-    hub::{argparse::Cli, dispatch::process_message, entity::Hub},
+    hub::{argparse::Cli, dispatch::process_message, models::hub::HubData},
 };
 
 /// Builds a WAL instance for the hub based on `Cli` parameters.
@@ -24,20 +24,15 @@ pub fn build_wal(cli: &Cli) -> Wal {
 }
 
 /// Reconstructs the Hub state from the WAL file.
-pub async fn build_hub_from_wal(
-    wal: &Wal,
-    hub_id: Id,
-    addr: &str,
-    hubs: Vec<String>,
-) -> Result<Hub, Box<dyn Error>> {
-    let mut hub = Hub::new(hub_id, addr.to_string(), hubs);
+pub async fn build_hub_from_wal(wal: &Wal) -> Result<HubData, Box<dyn Error>> {
+    let mut data = HubData::new();
     let messages = wal.load().await?;
     for message in messages {
-        if process_message(&mut hub, &message).is_none() {
+        if process_message(&mut data, &message).is_none() {
             Logger::warn(format!("Could not process message {:?}", message).as_str());
         }
     }
-    Ok(hub)
+    Ok(data)
 }
 
 /// Only store in the WAL the messages that modify the state

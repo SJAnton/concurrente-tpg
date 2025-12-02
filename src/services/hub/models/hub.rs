@@ -1,19 +1,23 @@
 //! # Hub module
 //! This module contains the `HubData` struct and its methods.
 
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
+
+use tokio::sync::Mutex;
 
 use crate::services::{
     common::messages::Id,
     hub::models::{card::Card, company::Company},
 };
 
+pub type SharedHubData = Arc<Mutex<HubData>>;
+
 /// Represents the data managed by the hub, including companies and their cards.
 /// - companies: all of the companies registered in the hub.
 /// - next_acc_id: identification number for the next account to be registered.
 /// - next_card_id: identification number for the next card to be registered.
 /// - card_company_mapping: map that links a card to its company.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct HubData {
     pub companies: HashMap<Id, Company>,
     next_acc_id: Id,

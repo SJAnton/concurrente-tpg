@@ -4,22 +4,22 @@
 use std::{
     collections::{HashMap, hash_map::Entry},
     error::Error,
-    time::Duration,
+    sync::Arc,
 };
 
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
     net::TcpStream,
-    time::timeout,
+    sync::Mutex,
 };
 
 use crate::services::common::{
-    logger,
+    logger::Logger,
     messages::{Message, Transaction},
     wal::SharedWal,
 };
 
-const TIMEOUT: Duration = Duration::from_secs(5);
+pub type SharedConsensus = Arc<Mutex<HubConsensus>>;
 
 /// Consensus mechanism for committing messages across multiple hub nodes
 ///
@@ -37,11 +37,7 @@ async fn send_message_stream(
 ) -> Result<(), Box<dyn Error>> {
     let string =
         serde_json::to_string(msg).map_err(|e| format!("Could not parse message {:?}", e))?;
-    timeout(
-        TIMEOUT,
-        stream.write_all(format!("{}\n", string).as_bytes()),
-    )
-    .await??;
+    stream.write_all(format!("{}\n", string).as_bytes()).await?;
     Ok(())
 }
 
@@ -56,19 +52,15 @@ impl HubConsensus {
 
     /// Broadcasts a message to all nodes in the ring.
     async fn broadcast_message(&mut self, msg: &Transaction) -> Result<(), Box<dyn Error>> {
-        logger::Logger::debug("Broadcasting message to all nodes in the ring...");
+        Logger::debug("Broadcasting message to all nodes in the ring...");
         for hub_address in self.hubs.clone() {
             let stream = self.get_hub_stream(&hub_address).await?;
             if let Err(e) = send_message_stream(stream, msg).await {
-                logger::Logger::error(
-                    format!("Could not send message to {}: {}", hub_address, e).as_str(),
-                );
+                Logger::error(format!("Could not send message to {}: {}", hub_address, e).as_str());
                 self.reset_hub_stream(&hub_address);
                 return Err(e);
             } else {
-                logger::Logger::debug(
-                    format!("Message sent to node at {:?}", hub_address).as_str(),
-                );
+                Logger::debug(format!("Message sent to node at {:?}", hub_address).as_str());
             }
         }
         Ok(())
@@ -77,6 +69,7 @@ impl HubConsensus {
     /// Retrieves or establishes a TCP stream to a given hub address.
     async fn get_hub_stream(&mut self, addr: &String) -> Result<&mut TcpStream, String> {
         if let Entry::Vacant(entry) = self.hubs_streams.entry(addr.clone()) {
+            Logger::debug(format!("New connection to {:?}", addr).as_str());
             let stream = TcpStream::connect(addr)
                 .await
                 .map_err(|e| format!("Could not connect to {}: {:?}", addr, e))?;
@@ -87,63 +80,70 @@ impl HubConsensus {
             .ok_or(format!("Could not get a connection to {}", addr))
     }
 
-    /// Waits for READY ACK responses from all nodes in the ring.
-    async fn wait_for_ready_ack(&mut self) -> Result<bool, Box<dyn Error>> {
-        logger::Logger::debug("Waiting for READY ACK from all nodes in the ring...");
+    async fn wait_for_ready_ack(
+        stream: &mut TcpStream,
+        hub_address: String,
+    ) -> Result<bool, Box<dyn Error>> {
+        let mut buffer = BufReader::new(stream);
+        let mut line = String::new();
 
+        Logger::debug(format!("Waiting for {} response..", hub_address).as_str());
+        buffer
+            .read_line(&mut line)
+            .await
+            .map_err(|e| format!("Could not read response {}", e))?;
+        let message = serde_json::from_str::<Transaction>(&line)
+            .map_err(|e| format!("Could not parse message {:?}", e))?;
+        if let Transaction::PrepareAck = message {
+            Logger::debug(format!("Received READY ACK from node at {:?}", hub_address).as_str());
+            Ok(true)
+        } else {
+            Logger::error(
+                format!(
+                    "Did not receive READY ACK from node at {:?}, received {:?} instead",
+                    hub_address, message
+                )
+                .as_str(),
+            );
+            Ok(false)
+        }
+    }
+
+    async fn broadcast_message_prepare(
+        &mut self,
+        message: Message,
+    ) -> Result<bool, Box<dyn Error>> {
+        Logger::debug("Broadcasting prepare message to all nodes in the ring...");
+        let prepare_msg = Transaction::Prepare { message };
         let mut all_agree = true;
         for hub_address in self.hubs.clone() {
-            let mut line = String::new();
             let stream = self.get_hub_stream(&hub_address).await?;
-            logger::Logger::debug(format!("Stream stablished {:?}", stream).as_str());
-
-            let mut buffer = BufReader::new(stream);
-
-            logger::Logger::debug(format!("Waiting for {} response..", hub_address).as_str());
-            timeout(TIMEOUT, buffer.read_line(&mut line))
-                .await?
-                .map_err(|e| format!("Could not read response {}", e))?;
-            logger::Logger::debug(format!("Received response {}", line).as_str());
-            let message = serde_json::from_str::<Transaction>(&line)
-                .map_err(|e| format!("Could not parse message {:?}", e))?;
-            if let Transaction::PrepareAck = message {
-                logger::Logger::debug(
-                    format!("Received READY ACK from node at {:?}", hub_address).as_str(),
-                );
+            if let Err(e) = send_message_stream(stream, &prepare_msg).await {
+                Logger::error(format!("Could not send message to {}: {}", hub_address, e).as_str());
+                self.reset_hub_stream(&hub_address);
+                return Err(e);
             } else {
-                all_agree = false;
-                logger::Logger::error(
-                    format!(
-                        "Did not receive READY ACK from node at {:?}, received {:?} instead",
-                        hub_address, message
-                    )
-                    .as_str(),
-                );
+                Logger::debug(format!("Message sent to node at {:?}", hub_address).as_str());
+                all_agree &= Self::wait_for_ready_ack(stream, hub_address).await?;
             }
         }
         Ok(all_agree)
     }
-
     /// Commits a message to all nodes in the ring using a two-phase commit protocol.
     pub async fn commit_message(&mut self, wal: SharedWal, msg: &Message) -> Result<(), String> {
-        logger::Logger::debug("Committing message to all nodes in the ring...");
-        self.broadcast_message(&Transaction::Prepare {
-            message: msg.clone(),
-        })
-        .await
-        .map_err(|e| format!("Could not broadcast prepare {:?}", e))?;
+        Logger::debug("Committing message to all nodes in the ring...");
         let all_ack = self
-            .wait_for_ready_ack()
+            .broadcast_message_prepare(msg.clone())
             .await
-            .map_err(|e| format!("Could not wait for acks {:?}", e))?;
+            .map_err(|e| format!("Could not broadcast prepare {:?}", e))?;
         if all_ack {
-            logger::Logger::info("All nodes agreed to commit the message.");
+            Logger::info("All nodes agreed to commit the message.");
             wal.lock().await.append(msg).await?;
             self.broadcast_message(&Transaction::Commit)
                 .await
                 .map_err(|e| format!("Could not send commit {:?}", e))?;
         } else {
-            logger::Logger::error("Not every node agreed to commit the message. Aborting commit.");
+            Logger::error("Not every node agreed to commit the message. Aborting commit.");
             self.broadcast_message(&Transaction::Abort)
                 .await
                 .map_err(|e| format!("Could not send accept {:?}", e))?;

@@ -3,6 +3,8 @@ use std::sync::Arc;
 use tokio::net::TcpListener;
 use tokio::sync::Mutex;
 use tp2::services::common::logger::Logger;
+use tp2::services::hub::concensus::HubConsensus;
+use tp2::services::hub::entity::Hub;
 use tp2::services::hub::persistence::{build_hub_from_wal, build_wal};
 use tp2::services::hub::serve::handle_connection;
 
@@ -14,7 +16,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let serve_address = format!("127.0.0.1:{}", cli.port);
     Logger::info(format!("Starting hub {} on port {}", cli.name, cli.port).as_str());
     let wal = build_wal(&cli);
-    let hub = build_hub_from_wal(&wal, cli.id, &serve_address, cli.hubs).await?;
+    let hub = Hub::new(cli.id, serve_address, cli.hubs.clone());
+    let data = Arc::new(Mutex::new(build_hub_from_wal(&wal).await?));
+    let consensus = Arc::new(Mutex::new(HubConsensus::new(cli.hubs)));
     let shared_wal = Arc::new(Mutex::new(wal));
     let hub = Arc::new(Mutex::new(hub));
 
@@ -46,6 +50,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
                     socket,
                     peer_addr,
                     hub.clone(),
+                    data.clone(),
+                    consensus.clone(),
                     shared_wal.clone(),
                 ));
             }

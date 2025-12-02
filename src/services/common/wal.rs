@@ -100,6 +100,10 @@ impl Wal {
         self.pending_messages.clear();
     }
 
+    pub fn get_pending_transactions(&self) -> &Vec<Message> {
+        &self.pending_messages
+    }
+
     /// Commits the pending messages to the WAL file.
     pub async fn commit(&mut self) -> Result<(), Box<dyn Error>> {
         for msg in &self.pending_messages {

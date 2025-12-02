@@ -11,8 +11,10 @@ use tokio::net::TcpStream;
 use crate::services::common::logger::Logger;
 use crate::services::common::messages::{Message, RingMessage, Transaction};
 use crate::services::common::wal::SharedWal;
+use crate::services::hub::concensus::SharedConsensus;
 use crate::services::hub::dispatch::{process_message, send_response};
-use crate::services::hub::entity::{Hub, SharedHub};
+use crate::services::hub::entity::SharedHub;
+use crate::services::hub::models::hub::SharedHubData;
 use crate::services::hub::persistence::does_message_need_commit;
 
 /// Main loop for the TCP connection.
@@ -24,6 +26,8 @@ pub async fn handle_connection(
     mut socket: TcpStream,
     peer_addr: SocketAddr,
     hub: SharedHub,
+    data: SharedHubData,
+    consensus: SharedConsensus,
     wal: SharedWal,
 ) {
     let (reader, mut writer) = socket.split();
@@ -39,6 +43,8 @@ pub async fn handle_connection(
             Ok(_) => {
                 if handle_message(
                     hub.clone(),
+                    data.clone(),
+                    consensus.clone(),
                     wal.clone(),
                     line.as_str(),
                     &mut writer,
@@ -61,24 +67,29 @@ pub async fn handle_connection(
 /// Forwards a `Message` to the leader of the ring. If the forwarding fails,
 /// the leader stream is reset and a `Message::Unprocessed` is returned.
 async fn forward_message_to_leader(
-    hub: &mut Hub,
+    hub: SharedHub,
     writer: &mut (impl AsyncWrite + Unpin),
     msg: &Message,
 ) -> Result<(), String> {
     Logger::debug("Forwarding message to leader");
-    let response_msg = match hub.forward_message_to_leader(msg).await {
+    {
+        hub.lock().await.forward_message_to_leader(msg).await?;
+    }
+
+    let mut local_hub = hub.lock().await;
+    let response_msg = match local_hub.wait_leader_response().await {
         Ok(response_msg) => response_msg,
         Err(e) => {
-            hub.reset_leader_stream();
+            local_hub.reset_leader_stream();
             Logger::error(format!("Could not forward message to leader: {}", e).as_str());
             Message::Unprocessed {
                 reason: "Could not forward message to leader".to_string(),
             }
         }
     };
-
     let response_string = serde_json::to_string(&response_msg)
         .map_err(|e| format!("Error parsing response {:?}", e))?;
+
     writer
         .write_all(format!("{}\n", response_string).as_bytes())
         .await
@@ -89,13 +100,16 @@ async fn forward_message_to_leader(
 /// Processes the `Message` as the leader, using the two-phase
 /// commit algorithm (2PC) if it requires WAL persistence.
 async fn process_message_as_leader(
-    hub: &mut Hub,
+    data: SharedHubData,
+    consensus: SharedConsensus,
     wal: SharedWal,
     writer: &mut (impl AsyncWrite + Unpin + Debug),
     msg: &Message,
 ) {
     Logger::debug(format!("Leader processing message: {:?}", msg).as_str());
-    let response = process_message(hub, msg);
+    let mut local_data = data.lock().await;
+    let prev_state = local_data.clone();
+    let response = process_message(&mut local_data, msg);
     match response {
         Some(e @ Message::FillResponseError { .. })
         | Some(e @ Message::CompanyResponseError { .. }) => {
@@ -108,12 +122,18 @@ async fn process_message_as_leader(
                 return;
             }
             Logger::debug(format!("Leader about to commit message: {:?}", msg).as_str());
-            match hub.commit_message(wal.clone(), msg).await {
+            match consensus
+                .lock()
+                .await
+                .commit_message(wal.clone(), msg)
+                .await
+            {
                 Ok(_) => {
                     Logger::info(format!("Message was persisted: {:?}", msg).as_str());
                     send_response(writer, &resp_msg).await;
                 }
                 Err(e) => {
+                    *local_data = prev_state;
                     Logger::error(format!("Could not commit message: {}", e).as_str());
                     send_response(
                         writer,
@@ -155,16 +175,25 @@ async fn process_message_during_election(
 /// Handles a `Message` by calling its processing function,
 /// as well as pinging the leader to check if it's active.
 async fn handle_request_message(
-    hub: &mut Hub,
+    hub: SharedHub,
+    data: SharedHubData,
+    consensus: SharedConsensus,
     wal: SharedWal,
     writer: &mut (impl AsyncWrite + Unpin + Debug),
     msg: &Message,
 ) -> Result<(), Box<dyn Error>> {
-    hub.ping_leader().await?;
-    if hub.is_in_election() {
+    let in_election;
+    let is_leader;
+    {
+        let mut local_hub = hub.lock().await;
+        local_hub.ping_leader().await?;
+        in_election = local_hub.is_in_election();
+        is_leader = local_hub.is_leader();
+    }
+    if in_election {
         process_message_during_election(writer, msg).await?;
-    } else if hub.is_leader() {
-        process_message_as_leader(hub, wal, writer, msg).await;
+    } else if is_leader {
+        process_message_as_leader(data, consensus, wal, writer, msg).await;
     } else {
         forward_message_to_leader(hub, writer, &msg.clone()).await?;
     }
@@ -196,6 +225,7 @@ async fn handle_election_message(
 /// Handles a `Transaction` message by checking its kind
 /// and calling the corresponding processing function.
 async fn handle_transaction_message(
+    data: SharedHubData,
     wal: SharedWal,
     writer: &mut (impl AsyncWrite + Unpin + Debug),
     transaction: Transaction,
@@ -214,7 +244,13 @@ async fn handle_transaction_message(
             Logger::debug("Ack sent");
         }
         Transaction::Commit => {
-            wal.lock().await.commit().await?;
+            let mut wal = wal.lock().await;
+            let messages = wal.get_pending_transactions();
+            let mut local_hub = data.lock().await;
+            for message in messages.iter() {
+                process_message(&mut local_hub, message);
+            }
+            wal.commit().await?;
             Logger::debug("Commit processed");
         }
         Transaction::Abort => {
@@ -232,25 +268,19 @@ async fn handle_transaction_message(
 /// or `Transaction`, and calls the corresponding handling function.
 async fn handle_message(
     hub: SharedHub,
+    data: SharedHubData,
+    consensus: SharedConsensus,
     wal: SharedWal,
     line: &str,
     writer: &mut (impl AsyncWrite + Unpin + Debug),
     peer_addr: SocketAddr,
 ) -> Result<(), Box<dyn Error>> {
     if let Ok(msg) = serde_json::from_str::<Message>(line) {
-        let mut local_hub = hub.lock().await;
-        handle_request_message(&mut local_hub, wal.clone(), writer, &msg).await?;
+        handle_request_message(hub, data, consensus, wal.clone(), writer, &msg).await?;
     } else if let Ok(ring_msg) = serde_json::from_str::<RingMessage>(line) {
         handle_election_message(hub, ring_msg, writer).await?;
     } else if let Ok(transaction) = serde_json::from_str::<Transaction>(line) {
-        let local_hub = hub.lock().await;
-        if local_hub.is_leader() {
-            Logger::warn(
-                format!("Leader received unexpected transaction: {:?}", transaction).as_str(),
-            );
-        } else {
-            handle_transaction_message(wal, writer, transaction).await?;
-        }
+        handle_transaction_message(data, wal, writer, transaction).await?;
     } else {
         Logger::warn(format!("Unknown message from {} {}", peer_addr, line.trim()).as_str());
     }

@@ -11,23 +11,17 @@ use crate::services::{
     common::{
         logger::Logger,
         messages::{Id, Message, RingMessage},
-        wal::SharedWal,
     },
-    hub::{concensus::HubConsensus, election::HubLeaderElection, models::hub::HubData},
+    hub::election::HubLeaderElection,
 };
 
 pub type SharedHub = Arc<Mutex<Hub>>;
 
 /// Encapsulates the inner state of the hub.
-/// - data: contains the hub's data and the implementation
-///   of the card/company related operations.
 /// - election: contains the implementation of the leader election related operations.
-/// - consensus: contains the implementation of the two-phase commit related operations.
 #[derive(Debug)]
 pub struct Hub {
-    pub data: HubData,
     election: HubLeaderElection,
-    consensus: HubConsensus,
 }
 
 impl Default for Hub {
@@ -40,9 +34,7 @@ impl Hub {
     /// Creates a new `Hub`.
     pub fn new(id: Id, addr: String, hubs: Vec<String>) -> Self {
         Self {
-            data: HubData::new(),
             election: HubLeaderElection::new(id, addr, hubs.clone()),
-            consensus: HubConsensus::new(hubs),
         }
     }
 
@@ -66,11 +58,6 @@ impl Hub {
         self.election.ping_leader().await
     }
 
-    /// Commits a message by calling the corresponding `HubConsensus` function.
-    pub async fn commit_message(&mut self, wal: SharedWal, msg: &Message) -> Result<(), String> {
-        self.consensus.commit_message(wal, msg).await
-    }
-
     /// Checks if it is the leader by calling the corresponding `HubLeaderElection` function.
     pub fn is_leader(&self) -> bool {
         self.election.is_leader
@@ -84,19 +71,22 @@ impl Hub {
 
     /// Forwards a `Message` to the leader by getting its stream calling the
     /// corresponding `HubLeaderElection` function and writing to it.
-    pub async fn forward_message_to_leader(
-        &mut self,
-        msg: &Message,
-    ) -> Result<Message, Box<dyn Error>> {
+    pub async fn forward_message_to_leader(&mut self, msg: &Message) -> Result<(), String> {
         let leader_stream = self.election.get_leader_stream().await?;
         let string =
             serde_json::to_string(msg).map_err(|e| format!("Could not parse message {:?}", e))?;
         leader_stream
             .write_all(format!("{}\n", string).as_bytes())
-            .await?;
+            .await
+            .map_err(|e| format!("Could not send forward {:?}", e))?;
         Logger::info(format!("Message forwarded to leader at {:?}", leader_stream).as_str());
-        let mut response = String::new();
+        Ok(())
+    }
+
+    pub async fn wait_leader_response(&mut self) -> Result<Message, Box<dyn Error>> {
         Logger::debug("Waiting for a leader response...");
+        let mut response = String::new();
+        let leader_stream = self.election.get_leader_stream().await?;
         let mut buffer = BufReader::new(leader_stream);
         buffer
             .read_line(&mut response)
@@ -105,7 +95,6 @@ impl Hub {
         Logger::debug(format!("Response: {}", response).as_str());
         let msg = serde_json::from_str::<Message>(&response)
             .map_err(|e| format!("Could not parse leader response {:?} {response}", e))?;
-
         Ok(msg)
     }
 }
