@@ -734,22 +734,22 @@ Parámetros:
 
 
 ```bash
-cargo run --bin hub -- \ 
-    --id 1 \ 
-    --port 1401 \ 
-    --name test-1 \ 
+cargo run --bin hub -- \
+    --id 1 \
+    --port 1401 \
+    --name test-1 \
     --hubs 127.0.0.1:1402,127.0.0.1:1403
 
-cargo run --bin hub -- \ 
-    --id 2 \ 
-    --port 1402 \ 
-    --name test-2 \ 
+cargo run --bin hub -- \
+    --id 2 \
+    --port 1402 \
+    --name test-2 \
     --hubs 127.0.0.1:1403,127.0.0.1:1401
 
-cargo run --bin hub -- \ 
-    --id 3 \ 
-    --port 1403 \ 
-    --name test-3 \ 
+cargo run --bin hub -- \
+    --id 3 \
+    --port 1403 \
+    --name test-3 \
     --hubs 127.0.0.1:1401,127.0.0.1:1402
 ```
 
@@ -766,11 +766,10 @@ Parámetros:
 principal y el resto como backup.
 
 ```bash
-cargo run --bin service_station --  \ 
-    --port 1301 \ 
-    --name "s-test-1" \ 
+cargo run --bin service_station --  \
+    --port 1301 \
+    --name "s-test-1" \
     --hubs 127.0.0.1:1401
-...
 ```
 
 ### `dispenser`
@@ -785,9 +784,9 @@ Parámetros:
 - `--station-server`: Dirección del servidor de la estación.
 
 ```bash
-cargo run --bin service_station -- \ 
-    --port 1201 \ 
-    --id 1 \ 
+cargo run --bin dispenser -- \
+    --port 1201 \
+    --id 1 \
     --station-server 127.0.0.1:1301
 ```
 
@@ -814,8 +813,8 @@ Ejemplos:
 1. Registro de una compañía en el sistema
 
 ```bash
-cargo run --bin company -- \ 
-    --hub-server 127.0.0.1:1401 \ 
+cargo run --bin company -- \
+    --hub-server 127.0.0.1:1401 \
     --action Register "Coca-Cola"
 ```
 ```json
@@ -830,9 +829,9 @@ Por simplicidad, no hay mecanismos de autenticación.
 2. Solicitud de tarjetas
 
 ```bash
-cargo run --bin company -- \ 
-    --hub-server 127.0.0.1:1401 \ 
-    --company-id 1 \ 
+cargo run --bin company -- \
+    --hub-server 127.0.0.1:1401 \
+    --company-id 1 \
     --action RequestNewCard 331
 ```
 ```json
@@ -843,9 +842,9 @@ cargo run --bin company -- \
 ```
 
 ```bash
-cargo run --bin company -- \ 
-    --hub-server 127.0.0.1:1401 \ 
-    --company-id 1 \ 
+cargo run --bin company -- \
+    --hub-server 127.0.0.1:1401 \
+    --company-id 1 \
     --action GetCards
 ```
 ```json
@@ -861,9 +860,9 @@ cargo run --bin company -- \
 3. Consulta de saldos
 
 ```bash
-cargo run --bin company -- \ 
-    --hub-server 127.0.0.1:1401 \ 
-    --company-id 1 \ 
+cargo run --bin company -- \
+    --hub-server 127.0.0.1:1401 \
+    --company-id 1 \
     --action GetTotalBalance
 ```
 ```json
@@ -874,9 +873,9 @@ cargo run --bin company -- \
 ```
 
 ```bash
-cargo run --bin company -- \ 
-    --hub-server 127.0.0.1:1401 \ 
-    --company-id 1 \ 
+cargo run --bin company -- \
+    --hub-server 127.0.0.1:1401 \
+    --company-id 1 \
     --action GetCardBalance 1
 ```
 ```json
@@ -889,10 +888,10 @@ cargo run --bin company -- \
 4. Establecer límites
 
 ```bash
-cargo run --bin company -- \ 
-    --hub-server 127.0.0.1:1401 \ 
-    --company-id 1 \ 
-    --action SetAccountLimit 10000
+cargo run --bin company -- \
+    --hub-server 127.0.0.1:1401 \
+    --company-id 1 \
+    --action SetAccountLimit 100
 ```
 ```json
 {
@@ -901,9 +900,9 @@ cargo run --bin company -- \
 ```
 
 ```bash
-cargo run --bin company -- \ 
-    --hub-server 127.0.0.1:1401 \ 
-    --company-id 1 \ 
+cargo run --bin company -- \
+    --hub-server 127.0.0.1:1401 \
+    --company-id 1 \
     --action SetCardLimit 1 10000
 ```
 ```json
@@ -924,10 +923,11 @@ Parámetros:
   - `FillUp`: Cargar cierta cantidad de litros de combustibles.
 
 ```bash
-cargo run --bin driver -- \ 
-    --dispenser-server 127.0.0.1:1201 \ 
-    --card-id 1 \ 
-    --action FillUp 20
+cargo run --bin driver -- \
+    --dispenser-server 127.0.0.1:1201 \
+    --card-id 1 \
+    --action FillUp \
+    --amount 20
 ```
 ```json
 {
@@ -940,9 +940,9 @@ cargo run --bin driver -- \
 ```
 
 ```bash
-cargo run --bin driver -- \ 
-    --dispenser-server 127.0.0.1:1201 \ 
-    --card-id 1 \ 
+cargo run --bin driver -- \
+    --dispenser-server 127.0.0.1:1201 \
+    --card-id 1 \
     --action FillUp 200000
 ```
 ```json
