@@ -1,3 +1,6 @@
+//! # Company actor module
+//! This module contains the actor used for communication between the company and the hub.
+
 use actix::prelude::*;
 use actix_async_handler::async_handler;
 
@@ -5,16 +8,20 @@ use crate::services::common::logger::Logger;
 use crate::services::common::message_frame::MessageFramed;
 use crate::services::common::messages::Message;
 
+/// Used to send a message to the hub using its handler.
 #[derive(Message)]
 #[rtype(result = "()")]
 pub struct SentMessage {
     pub message: Message,
 }
 
+/// Used to receive a message from the hub using its handler.
 #[derive(Message)]
 #[rtype(result = "()")]
 pub struct ReceivedMessage;
 
+/// Responsible for the communication between the company and the hub.
+/// Uses a `MessageFramed` instance to send and receive messages.
 pub struct CompanyActor {
     mframed: Option<MessageFramed>,
 }
